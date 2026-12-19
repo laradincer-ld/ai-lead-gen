@@ -91,7 +91,7 @@
   </div>
 
   <div class="content">
-    <div id="demo-banner" class="notice-warn hidden" style="margin-bottom:16px"><strong>Demo.</strong> Buradaki şirket, kişiler ve yazışmalar örnek veridir; hiçbir mail gönderilmez ve dış servise bağlanılmaz. Her şeyi deneyebilirsiniz: yaptıklarınız yalnızca bu tarayıcıda kalır ve sayfayı yenileyince örnek veriye dönülür.</div>
+    <div id="demo-banner" class="notice-warn hidden" style="margin-bottom:16px"><strong>Demo.</strong> Buradaki şirket, kişiler ve yazışmalar örnek veridir; hiçbir mail gönderilmez ve dış servise bağlanılmaz. Her şeyi deneyebilirsiniz: yaptıklarınız yalnızca bu tarayıcıda kalır ve sayfayı yenileyince örnek veriye dönülür. <button class="btn btn-outline btn-sm" style="margin-left:8px" onclick="app.startTour()">Turu başlat</button></div>
 
     <!-- ═══ ŞİRKET PROFİLİ ═══ -->
     <div id="page-company" class="page">
@@ -299,6 +299,30 @@
       </div>
 
       <p class="note" id="kpi-note"></p>
+
+      <div class="card" id="funnel-card">
+        <div class="card-header"><h3>Kampanya hunisi</h3></div>
+        <div class="card-body">
+          <div id="funnel-stages" class="calc-funnel funnel-wide"></div>
+          <p class="note" id="funnel-note" style="margin:12px 0 0"></p>
+        </div>
+      </div>
+
+      <div class="card" id="breakdown-card">
+        <div class="card-header">
+          <h3>Ne işe yarıyor?</h3>
+          <div class="chip-row" id="breakdown-dims" style="margin:0"></div>
+        </div>
+        <div class="card-body">
+          <div class="table-container">
+            <table>
+              <thead><tr><th>Grup</th><th>Ulaşan</th><th>Yanıt</th><th>Olumlu</th><th>Yanıt oranı</th><th></th></tr></thead>
+              <tbody id="breakdown-table"></tbody>
+            </table>
+          </div>
+          <p class="note" id="breakdown-note" style="margin:12px 0 0"></p>
+        </div>
+      </div>
 
       <div class="danger-zone"><button class="link-danger" onclick="app.resetAllData()">Tüm verileri sıfırla</button></div>
     </div>
@@ -937,5 +961,15 @@
 <script src="rules.js"></script>
 <script src="profiles.js"></script>
 <script src="app.js"></script>
+<div id="tour-panel" class="tour-panel hidden" role="dialog" aria-label="Rehberli tur">
+  <div class="tour-count" id="tour-count"></div>
+  <h4 id="tour-title"></h4>
+  <p id="tour-text"></p>
+  <div class="tour-actions">
+    <button class="btn btn-outline btn-sm" id="tour-prev" onclick="app.tourPrev()">Geri</button>
+    <button class="btn btn-primary btn-sm" id="tour-next" onclick="app.tourNext()">İleri</button>
+    <button class="link-danger" style="margin-left:auto" onclick="app.endTour()">Turu kapat</button>
+  </div>
+</div>
 </body>
 </html>

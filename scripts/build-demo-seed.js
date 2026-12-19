@@ -46,6 +46,54 @@ const CAMPAIGN = pick(
   { name: 'Warehouse management — Istanbul', icp: { sector: 'textiles, e-commerce, logistics', target_titles: 'Operations Manager', location: 'Istanbul', pain_points: 'stock count differences, delayed shipments' } });
 const settle = (ms = 200) => new Promise((r) => setTimeout(r, ms));
 
+// Panodaki huni ve "ne işe yarıyor" kırılımı sekiz leadle boş kalır; bu yüzden kampanyaya aşağıdaki uydurma leadler de
+// eklenir. Bir kısmı kanca taşır (kullanıcı notu ya da örnek sinyal). Yanıtları kimin vereceği aşağıda yazılıdır
+// (REPLIES): kancalı maillerin daha çok yanıt aldığı bir örnek kurgulanmıştır, bir ölçüm sonucu değildir; uygulama bu
+// değerleri ekranda "simülasyon" diye işaretler.
+// [firma, alan adı, sektör TR, sektör EN, çalışan, şehir, semt, ad, soyad, unvan TR, unvan EN, kanca türü, kanca TR, kanca EN]
+const EXTRA = [
+  ['Lale Giyim', 'lalegiyim.example', 'Tekstil', 'Textiles', 220, 'İstanbul', 'Tuzla', 'Nehir', 'Tan', 'Operasyon Müdürü', 'Operations Manager', 'custom', 'Geçen ay Tuzla\'da ikinci deposunu açtı', 'Opened a second warehouse in Tuzla last month'],
+  ['Boğaziçi Ev Tekstili', 'bogaziciev.example', 'Tekstil', 'Textiles', 310, 'İstanbul', 'Esenyurt', 'Alp', 'Güneş', 'Lojistik Müdürü', 'Logistics Manager', 'custom', 'Depo ekibi için altı yeni ilan açtı', 'Posted six new openings for its warehouse team'],
+  ['Paket Paket Market', 'paketpaket.example', 'E-Ticaret', 'E-commerce', 70, 'İstanbul', 'Ümraniye', 'Ozan', 'Kılıç', 'Genel Müdür', 'General Manager', 'custom', 'Lojistik fuarında standınızda tanıştık', 'We met at your stand at the logistics fair'],
+  ['Haliç Spor', 'halicspor.example', 'E-Ticaret', 'E-commerce', 110, 'İstanbul', 'Kağıthane', 'Ece', 'Güler', 'Operasyon Müdürü', 'Operations Manager', 'custom', 'Üçüncü pazaryerinde satışa başladı', 'Started selling on a third marketplace'],
+  ['Hızır Lojistik', 'hizirlojistik.example', 'Lojistik', 'Logistics', 260, 'Kocaeli', 'Gebze', 'Okan', 'Yavuz', 'Depo Müdürü', 'Warehouse Manager', 'custom', 'Gebze\'de yeni aktarma merkezi kurdu', 'Set up a new cross-dock centre in Gebze'],
+  ['Pamukova Tekstil', 'pamukova.example', 'Tekstil', 'Textiles', 180, 'Bursa', 'Nilüfer', 'Gizem', 'Aksoy', 'Operasyon Müdürü', 'Operations Manager', 'custom', 'Avrupa\'ya doğrudan sevkiyata geçtiğini duyurdu', 'Announced a move to direct shipping to Europe'],
+  ['Sepetim Online', 'sepetimonline.example', 'E-Ticaret', 'E-commerce', 95, 'İstanbul', 'Ataşehir', 'Kerem', 'Doğan', 'Operasyon Müdürü', 'Operations Manager', 'growth', 'Son bir yılda çalışan sayısı %30 arttı', 'Headcount grew 30% in the last year'],
+  ['Atlas Kargo Depolama', 'atlasdepo.example', 'Lojistik', 'Logistics', 420, 'İstanbul', 'Hadımköy', 'Tuba', 'Erdem', 'Depo Müdürü', 'Warehouse Manager', 'growth', 'Son bir yılda çalışan sayısı %22 arttı', 'Headcount grew 22% in the last year'],
+  ['Moda Vadisi', 'modavadisi.example', 'Tekstil', 'Textiles', 140, 'İstanbul', 'Zeytinburnu', 'Cem', 'Polat', 'Lojistik Müdürü', 'Logistics Manager', 'growth', 'Son bir yılda çalışan sayısı %18 arttı', 'Headcount grew 18% in the last year'],
+  ['Taze Sepet Gıda', 'tazesepet.example', 'Gıda', 'Food', 160, 'İzmir', 'Çiğli', 'Sibel', 'Uçar', 'Operasyon Müdürü', 'Operations Manager', 'growth', 'Son bir yılda çalışan sayısı %25 arttı', 'Headcount grew 25% in the last year'],
+  ['Nokta Perakende', 'noktaperakende.example', 'Perakende', 'Retail', 540, 'Ankara', 'Yenimahalle', 'Volkan', 'Şen', 'Lojistik Müdürü', 'Logistics Manager', 'new_role', 'Üç ay önce bu göreve başladı', 'Started in this role three months ago'],
+  ['Lidya Home', 'lidyahome.example', 'E-Ticaret', 'E-commerce', 85, 'İzmir', 'Bornova', 'Aslı', 'Kurt', 'Operasyon Müdürü', 'Operations Manager', 'new_role', 'İki ay önce bu göreve başladı', 'Started in this role two months ago'],
+  ['Kervan Dağıtım', 'kervandagitim.example', 'Lojistik', 'Logistics', 230, 'Bursa', 'Osmangazi', 'Murat', 'Bayram', 'Depo Müdürü', 'Warehouse Manager', 'new_role', 'Dört ay önce bu göreve başladı', 'Started in this role four months ago'],
+  ['İpek Yolu Tekstil', 'ipekyolu.example', 'Tekstil', 'Textiles', 200, 'Denizli', 'Merkezefendi', 'Hande', 'Öz', 'Satın Alma Müdürü', 'Procurement Manager'],
+  ['Baharat Dünyası', 'baharatdunyasi.example', 'Gıda', 'Food', 60, 'Gaziantep', 'Şehitkamil', 'Yusuf', 'Kaplan', 'Genel Müdür', 'General Manager'],
+  ['Tekno Sepet', 'teknosepet.example', 'E-Ticaret', 'E-commerce', 130, 'İstanbul', 'Maltepe', 'Pelin', 'Soylu', 'Operasyon Müdürü', 'Operations Manager'],
+  ['Akdeniz Soğuk Zincir', 'akdenizsogukzincir.example', 'Lojistik', 'Logistics', 190, 'Antalya', 'Kepez', 'Barış', 'Tekin', 'Lojistik Müdürü', 'Logistics Manager'],
+  ['Minik Adımlar', 'minikadimlar.example', 'E-Ticaret', 'E-commerce', 40, 'İstanbul', 'Kadıköy', 'Nazlı', 'Er', 'Genel Müdür', 'General Manager'],
+  ['Güneş Konfeksiyon', 'guneskonfeksiyon.example', 'Tekstil', 'Textiles', 280, 'İstanbul', 'Bağcılar', 'Tolga', 'Acar', 'Operasyon Müdürü', 'Operations Manager'],
+  ['Çınar Market Zinciri', 'cinarmarket.example', 'Perakende', 'Retail', 650, 'Konya', 'Selçuklu', 'Meltem', 'Yıldız', 'Satın Alma Müdürü', 'Procurement Manager'],
+  ['Yelken Outdoor', 'yelkenoutdoor.example', 'E-Ticaret', 'E-commerce', 55, 'İzmir', 'Karşıyaka', 'Onur', 'Bulut', 'Operasyon Müdürü', 'Operations Manager'],
+  ['Demirkapı Nakliyat', 'demirkapi.example', 'Lojistik', 'Logistics', 310, 'İstanbul', 'Pendik', 'Sevgi', 'Aslan', 'Depo Müdürü', 'Warehouse Manager'],
+  ['Anka Triko', 'ankatriko.example', 'Tekstil', 'Textiles', 90, 'İstanbul', 'Güngören', 'Rıza', 'Demirtaş', 'Genel Müdür', 'General Manager'],
+  ['Bereket Kuruyemiş', 'bereketkuruyemis.example', 'Gıda', 'Food', 75, 'Malatya', 'Yeşilyurt', 'Elçin', 'Sarı', 'Operasyon Müdürü', 'Operations Manager'],
+  ['Renkli Kırtasiye', 'renklikirtasiye.example', 'Perakende', 'Retail', 120, 'Ankara', 'Çankaya', 'Umut', 'Keskin', 'Lojistik Müdürü', 'Logistics Manager'],
+  ['Petek Kozmetik', 'petekkozmetik.example', 'E-Ticaret', 'E-commerce', 100, 'İstanbul', 'Beylikdüzü', 'İrem', 'Çakır', 'Operasyon Müdürü', 'Operations Manager'],
+  ['Kuzey Yıldızı Denim', 'kuzeyyildizi.example', 'Tekstil', 'Textiles', 350, 'Tekirdağ', 'Çorlu', 'Sinan', 'Öztürk', 'Lojistik Müdürü', 'Logistics Manager'],
+  ['Vadi Organik', 'vadiorganik.example', 'Gıda', 'Food', 45, 'Muğla', 'Menteşe', 'Derya', 'Ateş', 'Genel Müdür', 'General Manager']
+];
+const ascii = (t) => t.toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ğ/g, 'g').replace(/ü/g, 'u').replace(/ö/g, 'o').replace(/ç/g, 'c');
+const HOOK_SOURCE = { custom: pick('Sizin notunuz', 'Your note'), growth: pick('Örnek şirket verisi', 'Sample company data'), new_role: pick('Örnek iş geçmişi', 'Sample work history') };
+const extraLead = ([company_name, company_domain, sTr, sEn, employee_count, city, address, contact_name, contact_surname, tTr, tEn, hookType, hTr, hEn]) => ({
+  company_name, company_domain, sector: pick(sTr, sEn), employee_count, city, address, contact_name, contact_surname, title: pick(tTr, tEn),
+  email: `${ascii(contact_name)}.${ascii(contact_surname)}@${company_domain}`, source_channel: pick('Örnek veri', 'Sample data'), email_verified: 'valid',
+  ...(hookType ? { hook: { type: hookType, strength: hookType === 'growth' ? 2 : 3, source: HOOK_SOURCE[hookType], retrieved_at: '2026-12-01', evidence: pick('Örnek veri', 'Sample data'), text: pick(hTr, hEn) } } : {})
+});
+// Yanıt verenler: [firma, yanıt sınıfı, yanıt bankasındaki sıra].
+const REPLIES = [
+  ['Lale Giyim', 'interested', 0], ['Hızır Lojistik', 'info', 0], ['Haliç Spor', 'later', 0], ['Sepetim Online', 'interested', 1],
+  ['Tekno Sepet', 'info', 1], ['Çınar Market Zinciri', 'not_interested', 1], ['Anadolu Makine San. A.Ş.', 'wrong_person', 0]
+];
+
 // Kampanya ajanının örnek çalıştırması. Demo dış servise bağlanmadığı için bu bir canlandırmadır: ajanın gerçek kodu
 // (araçlar, bütçe, kişisel veriyi modelden gizleme) çalışır, ama modelin kararları ve bulunan firmalar aşağıda yazılıdır.
 const AGENT_GOAL = pick('İstanbul\'da kendi deposunu işleten orta ölçekli e-ticaret ve tekstil firmalarının operasyon müdürlerine ulaş',
@@ -157,6 +205,15 @@ async function recordAgentRun(company, icp) {
     ui.store.saveExistingCustomers([{ company_name: 'Mega Ambalaj', domain: '' }]);
     app._addCampaign(CAMPAIGN.name, CAMPAIGN.icp);
     app.generateSampleLeads();
+    {
+      // Örnek veri her üretimde aynı çıksın diye tarayıcı betiğinin rastgeleliği sabit tohumla çalışır.
+      let x = Number(process.env.DEMO_RANDOM_SEED || 42);
+      ui.get('Math').random = () => (x = (x * 1664525 + 1013904223) % 4294967296) / 4294967296;
+      const all = ui.store.getLeads();
+      const base = all[0];
+      let id = ui.store.nextId(all);
+      ui.store.saveLeads([...all, ...EXTRA.map(extraLead).map((l) => ({ ...base, ...l, hook: l.hook || null, id: (ui.store._lastId = id++) }))]);
+    }
     app.runDomainCheck();
     await app.generateEmails();
     const ready = ui.store.getLeads().filter((l) => l.status === 'email_ready');
@@ -164,8 +221,24 @@ async function recordAgentRun(company, icp) {
     app.bulkApprove();
     await app.sendEmails();
     await settle();
-    await app.simulateResponses();
-    await settle(400);
+    {
+      // Kurgulanan yanıtlar (bkz. REPLIES). Metin uygulamanın simülasyon bankasından gelir ve gerçek sınıflandırıcıdan geçer.
+      const all = ui.store.getLeads();
+      const prof = ui.get('activeProfile')();
+      const CL = ui.get('CL');
+      for (const [name, category, i] of REPLIES) {
+        const l = all.find((x) => x.company_name === name);
+        if (!l || !['sent', 'opened'].includes(l.status)) throw new Error(`Yanıt kurgulanamadı: ${name} (${l && l.status})`);
+        const text = prof.replyBank[category][i](l.contact_name);
+        const shownText = CL(text);
+        const got = app._recordReply(l, text, 'simulation', ui.store.getSalesReps(), all, undefined, null, shownText === text ? {} : { shownText });
+        if (got.category !== category) throw new Error(`${name}: beklenen sınıf ${category}, çıkan ${got.category}`);
+      }
+      ui.store.saveLeads(all);
+      app.updateStep(6, 'done');
+      app.refreshAll();
+      await settle(400);
+    }
 
     // Aday havuzu: sentetik adaylar, satış ekibinin örnek kararları ve karşılaştırma tabanı.
     const pool = (await c.post('/api/potential/demo', { seed: 7 })).data;

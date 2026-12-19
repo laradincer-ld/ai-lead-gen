@@ -110,6 +110,8 @@ Her kurulum tek bir şirket içindir. İlk açılışta **Şirket Profili** ekra
 - **Hatırlatma:** "Daha sonra" diyen yanıtlarda Claude yanıttaki zamanı tarihe çevirir (yoksa 90 gün varsayılır); tarih yanıt penceresinden değiştirilebilir. Günü gelen hatırlatmalar Yanıt Yönetimi listesinin başına çıkar.
 - **Yönlendirilen kişi:** "Bu konu bende değil, X'e yazın" yanıtlarında işaret edilen kişi çıkarılır ve tek tıkla aynı kampanyaya aday lead olarak eklenir. Eklenince çakışma kontrolünden geçer ve mail taslağı hemen hazırlanır; taslak yanıt penceresindeki "Mail taslağını aç ve onayla" düğmesinden ya da E-posta Kampanyası listesinden açılır, onaylanmadan gitmez. Açılış cümlesi yönlendirmenin kendisidir ("… bu konuda sizinle görüşmemi önerdi").
 - **Gerçek ölçüm:** Gmail'den gerçek gönderim varsa Dashboard, Raporlar ve Kampanyalar yalnızca gerçek gönderimleri ve gerçek yanıtları sayar; açılma oranı yerine olumlu yanıt (ilgili + bilgi isteyen) gösterilir. Açılma takibi yoktur (piksel teslim edilebilirliği düşürür, Apple Mail'de güvenilir değildir). Gerçek gönderim yoksa değerler "simülasyon" olarak işaretlenir.
+- **Kampanya hunisi ve "Ne işe yarıyor?":** Dashboard'daki huni, leadlerin hangi aşamaya kadar ilerlediğini ve her aşamanın bir öncekine oranını gösterir. Altındaki tablo yanıt oranını kancaya, sektöre, unvana, mail motoruna ya da gönderim kutusuna göre karşılaştırır. Ulaşan maili 5'ten az olan satırlar "Örnek küçük" diye işaretlenir; o satırlardaki orana göre karar vermeyin. Gmail bağlı değilken değerler simülasyondur ve öyle yazılır.
+- **Rehberli tur:** Demoda ilk açılışta sekiz adımlık bir tur başlar; üstteki demo uyarısındaki "Turu başlat" düğmesiyle yeniden açılır.
 
 ## Güvenlik
 

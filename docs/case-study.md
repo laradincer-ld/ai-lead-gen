@@ -20,6 +20,8 @@ Three parts are worth describing in more detail.
 
 **The campaign agent.** The user writes a goal in one sentence. Claude then works with three tools: research companies on the web, look up contacts for the companies it found, and finish with a reasoned list. In its first real run it noticed that its first research returned weak results and changed the focus on its own; in the second it started from what the user had accepted and rejected the time before. It has no tool for sending or saving, so the worst it can do is suggest a bad list.
 
+**The dashboard.** A campaign funnel with the conversion at each stage, and a "what works" table that compares reply rate by hook, sector, title, email engine or mailbox. Rows with fewer than five delivered emails are flagged, because a rate over three emails reads as a finding and is not one. The numbers in the demo come from a scripted sample campaign and are labelled as simulation; the real measurement is still the first item under "what I would do next".
+
 **The prospect pool.** A separate module that learns from order history which kinds of businesses buy, scores new ones from 0 to 100 and explains each score. It currently runs on synthetic data and is labelled that way everywhere it appears.
 
 ## Decisions that shaped it

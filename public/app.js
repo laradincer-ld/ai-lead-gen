@@ -595,6 +595,27 @@ const SAMPLE_LEADS = [
   { company_name:'Kuzey Enerji', company_domain:'kuzeyenerji.example', sector:'Enerji', employee_count:95, city:'Ankara', address:'Çankaya', contact_name:'Deniz', contact_surname:'Kara', title:'Finans Direktörü', email:'deniz.kara@kuzeyenerji.example', source_channel:'Örnek veri', email_verified:'valid' },
 ];
 
+// ── Rehberli tur ──
+// Demoda ziyaretçiyi ürünün ana akışında gezdirir. Her adım bir sayfayı açar ve o sayfadaki bir kartı vurgular.
+const TOUR_STEPS = [
+  { page: 'dashboard', target: '#funnel-card', title: 'Kampanya hunisi',
+    text: 'Örnek kampanyadaki leadlerin hangi aşamaya kadar ilerlediğini gösterir. Okların üzerindeki oran bir önceki aşamaya göredir.' },
+  { page: 'dashboard', target: '#breakdown-card', title: 'Ne işe yarıyor?',
+    text: 'Yanıt oranını kancaya, sektöre, unvana ya da mail motoruna göre karşılaştırın. Az gönderimli satırlar yanıltmasın diye ayrıca işaretlenir.' },
+  { page: 'icp', target: '#page-icp .card', title: 'ICP: kime yazacağız?',
+    text: 'Hedef sektör, unvan, bölge ve çözülen sorun burada tanımlanır. Lead skoru ve mailin içeriği bu tanıma göre şekillenir.' },
+  { page: 'agent', target: '#page-agent .card', title: 'Kampanya ajanı',
+    text: 'Hedefi bir cümleyle yazarsınız; ajan firmaları araştırır, kişileri arar ve gerekçeli bir liste önerir. Mail gönderemez ve kayıt yapamaz: listeyi siz içe aktarırsınız.' },
+  { page: 'pipeline', target: '#page-pipeline .card', title: 'Lead pipeline',
+    text: 'Her lead ICP\'ye göre skorlanır ve mevcut müşterilerle çakışma kontrolünden geçer. Kanca yalnızca gerçek bir bilgiden üretilir; bilgi yoksa uydurulmaz.' },
+  { page: 'emails', target: '#page-emails .card', title: 'İnsan onayı',
+    text: 'İlk mail ve iki takip maili birlikte yazılır ve aynı pencerede onaylanır. Onaylanmayan mail gönderilmez; bu kampanyada iki mail onay bekliyor.' },
+  { page: 'responses', target: '#page-responses .card', title: 'Yanıt yönetimi',
+    text: 'Gelen yanıtlar sınıflandırılır, olumlu olanlar bölgeye göre temsilciye atanır ve o kişiye giden takip mailleri kendiliğinden durur.' },
+  { page: 'history', target: '#page-history .card', title: 'Firma geçmişi',
+    text: 'Her gönderim, yanıt ve ret talebi firma bazında saklanır. Bu kayıtlar değiştirilemez ve silinemez.' }
+];
+
 // ── Main App ──
 const OPTOUT_SOURCE = { gmail: 'Gmail yanıtı', manual: 'Yapıştırılan yanıt', manual_list: 'Elle eklendi', link: 'Maildeki bağlantı', simulation: 'Simülasyon' };
 
@@ -1549,7 +1570,7 @@ const app = {
   },
 
   hookLabel(l) {
-    return l.hook ? `<div style="font-size:13px;color:var(--text-secondary)">🎯 ${esc(HOOK_LABEL[l.hook.type] || '')}</div>` : '';
+    return l.hook ? `<div style="font-size:13px;color:var(--text-secondary)">🎯 <span>${esc(HOOK_LABEL[l.hook.type] || '')}</span></div>` : '';
   },
 
   generateSampleLeads() {
@@ -3157,7 +3178,7 @@ const app = {
     tbody.innerHTML = replied.map(l => {
       const meta = metaOf(l);
       const rem = this.reminderInfo(l);
-      const extra = `${l.handoff ? `<div style="font-size:13px;color:#047857">✓ ${esc(l.handoff.rep)} temsilcisine devredildi${(l.handoff.later || []).length ? ` · sonrasında ${l.handoff.later.length} yanıt` : ''}</div>` : ''}${l.reply && l.reply.answered_at ? '<div style="font-size:13px;color:#047857">✓ Cevap gönderildi</div>' : ''}${rem ? `<div style="font-size:13px;color:${rem.due ? '#b91c1c;font-weight:600' : 'var(--text-secondary)'}">⏰ ${rem.due ? 'Dönüş zamanı: ' : 'Hatırlatma: '}${esc(rem.label)}</div>` : ''}${l.reply && l.reply.referral && !l.reply.referral.added_lead_id ? '<div style="font-size:13px;color:var(--text-secondary)">↪ Başka birine yönlendirdi</div>' : ''}`;
+      const extra = `${l.handoff ? `<div style="font-size:13px;color:#047857">✓ ${esc(l.handoff.rep)} temsilcisine devredildi${(l.handoff.later || []).length ? ` · sonrasında ${l.handoff.later.length} yanıt` : ''}</div>` : ''}${l.reply && l.reply.answered_at ? '<div style="font-size:13px;color:#047857">✓ Cevap gönderildi</div>' : ''}${rem ? `<div style="font-size:13px;color:${rem.due ? '#b91c1c;font-weight:600' : 'var(--text-secondary)'}">⏰ <span>${rem.due ? 'Dönüş zamanı:' : 'Hatırlatma:'}</span> ${esc(rem.label)}</div>` : ''}${l.reply && l.reply.referral && !l.reply.referral.added_lead_id ? '<div style="font-size:13px;color:var(--text-secondary)">↪ Başka birine yönlendirdi</div>' : ''}`;
       return `
       <tr>
         <td><strong>${esc(l.company_name)}</strong></td>
@@ -3962,14 +3983,22 @@ ${me}`.trim());
   // ── Dashboard ──
   // Gönderim metrikleri. Gmail'den gerçek gönderim varsa yalnızca gerçek gönderimler ve gerçek yanıtlar sayılır
   // (simülasyon karışmaz); açılma ölçülmez (takip pikseli yok). Gerçek gönderim yoksa simülasyon değerleri döner.
-  sendMetrics(leads) {
+  // Metriklerin sayıldığı gönderim havuzu; huni ve kırılım da aynı havuzu kullanır (kuralı tek yerde tut).
+  _sendPool(leads) {
     const isSent = l => ['sent', 'opened', 'replied', 'bounced'].includes(l.status);
     const real = leads.filter(l => isSent(l) && l.send_mode);
     const mode = real.length ? 'real' : leads.some(isSent) ? 'sim' : 'none';
     const pool = mode === 'real' ? real : leads.filter(isSent);
+    const isReply = l => l.status === 'replied' && (mode !== 'real' || Boolean(l.reply && l.reply.source !== 'simulation'));
+    const isPositive = l => isReply(l) && Boolean(l.reply && ['interested', 'info'].includes(l.reply.category));
+    return { mode, real, pool, isReply, isPositive };
+  },
+
+  sendMetrics(leads) {
+    const { mode, real, pool, isReply, isPositive } = this._sendPool(leads);
     const bounced = pool.filter(l => l.status === 'bounced').length;
-    const replies = pool.filter(l => l.status === 'replied' && (mode !== 'real' || (l.reply && l.reply.source !== 'simulation')));
-    const positive = replies.filter(l => l.reply && ['interested', 'info'].includes(l.reply.category)).length;
+    const replies = pool.filter(isReply);
+    const positive = replies.filter(isPositive).length;
     const delivered = pool.length - bounced;
     const pct = (a, b) => (b > 0 ? Math.round(a / b * 1000) / 10 : null);
     return {
@@ -3980,7 +4009,136 @@ ${me}`.trim());
     };
   },
 
+  // ── Rehberli tur ──
+  tourActive() { return Number.isInteger(this._tour); },
+  startTour() { this._tour = 0; this._renderTour(); },
+  tourNext() {
+    if (!this.tourActive()) return;
+    if (this._tour >= TOUR_STEPS.length - 1) return this.endTour();
+    this._tour++;
+    this._renderTour();
+  },
+  tourPrev() {
+    if (!this.tourActive() || this._tour === 0) return;
+    this._tour--;
+    this._renderTour();
+  },
+  endTour() {
+    this._tour = null;
+    try { localStorage.setItem('tour_seen', '1'); } catch { /* depolama kapalıysa tur her açılışta başlar */ }
+    document.querySelectorAll('.tour-target').forEach(el => el.classList.remove('tour-target'));
+    document.getElementById('tour-panel').classList.add('hidden');
+  },
+  // Demoda ilk açılışta tur kendiliğinden başlar; ziyaretçi kapatmasa da bir sonraki açılışta yeniden çıkmaz.
+  maybeStartTour() {
+    let seen = null;
+    try { seen = localStorage.getItem('tour_seen'); } catch { seen = '1'; }
+    if (!store.demo || seen) return false;
+    try { localStorage.setItem('tour_seen', '1'); } catch { /* yok sayılır */ }
+    this.startTour();
+    return true;
+  },
+  _renderTour() {
+    const step = TOUR_STEPS[this._tour];
+    if (this.currentPage !== step.page) this.navigate(step.page);
+    document.querySelectorAll('.tour-target').forEach(el => el.classList.remove('tour-target'));
+    // Aynı seçiciye uyan gizli bir kart olabilir (ör. kapalı ayrıntı kartı); görünen ilk eşleşme vurgulanır.
+    const target = [...document.querySelectorAll(step.target)].find(el => el.offsetParent !== null);
+    if (target) {
+      target.classList.add('tour-target');
+      if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    document.getElementById('tour-count').textContent = `${this._tour + 1} / ${TOUR_STEPS.length}`;
+    document.getElementById('tour-title').textContent = step.title;
+    document.getElementById('tour-text').textContent = step.text;
+    document.getElementById('tour-prev').disabled = this._tour === 0;
+    document.getElementById('tour-next').textContent = this._tour === TOUR_STEPS.length - 1 ? 'Bitir' : 'İleri';
+    document.getElementById('tour-panel').classList.remove('hidden');
+  },
+
+  // Kampanya hunisi: her aşamanın oranı bir önceki aşamaya göredir. Gönderimden sonraki aşamalar sendMetrics ile
+  // aynı havuzdan sayılır. Devir aşaması yalnızca devredilmiş lead varsa eklenir (simülasyonda devir olmaz).
+  funnel(leads) {
+    const m = this.sendMetrics(leads);
+    const { pool, isPositive } = this._sendPool(leads);
+    const handoffs = pool.filter(l => isPositive(l) && l.handoff).length;
+    const list = [
+      ['leads', 'Lead', leads.length],
+      ['mail', 'Mail hazır', leads.filter(l => l.ai_email_content).length],
+      ['approved', 'Onaylandı', leads.filter(l => l.human_approved).length],
+      ['sent', 'Gönderildi', m.sent],
+      ['delivered', 'Ulaştı', m.delivered],
+      ['replied', 'Yanıt', m.replied],
+      ['positive', 'Olumlu yanıt', m.positive],
+      ...(handoffs ? [['handoff', 'Devredildi', handoffs]] : [])
+    ];
+    const pct = (a, b) => (b > 0 ? Math.round(a / b * 1000) / 10 : null);
+    return { mode: m.mode, stages: list.map(([key, label, count], i) => ({ key, label, count, rate: i ? pct(count, list[i - 1][2]) : null })) };
+  },
+
+  // "Ne işe yarıyor": ulaşan maillerin yanıt oranı, seçilen boyuta göre. Az gönderimli satırın oranı yanıltıcıdır;
+  // MIN_SAMPLE'ın altındaki satır `small` işaretlenir ve ekranda öyle gösterilir.
+  BREAKDOWN_DIMS: { hook: 'Kanca', sector: 'Sektör', title: 'Unvan', engine: 'Mail motoru', sender: 'Gönderim kutusu' },
+  BREAKDOWN_MIN_SAMPLE: 5,
+  replyBreakdown(leads, dim) {
+    const { mode, pool, isReply, isPositive } = this._sendPool(leads);
+    const none = 'Belirtilmemiş';
+    const keyOf = {
+      hook: l => (l.hook ? HOOK_LABEL[l.hook.type] || 'Diğer kanca' : 'Kanca yok'),
+      sector: l => String(l.sector || '').trim() || none,
+      title: l => String(l.title || '').trim() || none,
+      engine: l => (l.email_engine === 'ai' ? 'Claude ile yazılan' : 'Şablon'),
+      sender: l => String(l.sent_from || '').trim() || none
+    }[dim] || (() => none);
+    const groups = new Map();
+    for (const l of pool) {
+      if (l.status === 'bounced') continue;
+      const label = keyOf(l);
+      const g = groups.get(label) || { label, delivered: 0, replied: 0, positive: 0 };
+      g.delivered++;
+      if (isReply(l)) g.replied++;
+      if (isPositive(l)) g.positive++;
+      groups.set(label, g);
+    }
+    const min = this.BREAKDOWN_MIN_SAMPLE;
+    const rows = [...groups.values()].map(g => ({ ...g, replyRate: Math.round(g.replied / g.delivered * 1000) / 10, small: g.delivered < min }))
+      .sort((a, b) => b.delivered - a.delivered || a.label.localeCompare(b.label, 'tr'));
+    return { mode, dim, minSample: min, rows };
+  },
+
+  setBreakdownDim(dim) { this._breakdownDim = dim; this.renderInsights(); },
+
+  renderInsights() {
+    const box = document.getElementById('funnel-stages');
+    if (!box) return;
+    const leads = this.getFilteredLeads();
+    const f = this.funnel(leads);
+    const rate = v => (v == null ? '' : `%${v.toLocaleString(LOCALE)}`);
+    box.innerHTML = f.stages.map((s, i) =>
+      `${i ? `<div class="f-arrow">${rate(s.rate)}</div>` : ''}<div class="f-stage"><div class="v">${s.count}</div><div class="k">${s.label}</div></div>`).join('');
+    document.getElementById('funnel-note').textContent = f.mode === 'none' ? 'Henüz gönderim yok; huni ilk gönderimden sonra dolar.'
+      : f.mode === 'sim' ? 'Okların üzerindeki oran bir önceki aşamaya göredir. Gönderim ve yanıtlar simülasyondur; gerçek performansı göstermez.'
+        : 'Okların üzerindeki oran bir önceki aşamaya göredir.';
+
+    const dim = this.BREAKDOWN_DIMS[this._breakdownDim] ? this._breakdownDim : 'hook';
+    document.getElementById('breakdown-dims').innerHTML = Object.entries(this.BREAKDOWN_DIMS).map(([k, label]) =>
+      `<button class="chip${k === dim ? ' chip-primary' : ''}" onclick="app.setBreakdownDim(${jsArg(k)})">${label}</button>`).join('');
+    const b = this.replyBreakdown(leads, dim);
+    const top = Math.max(1, ...b.rows.map(r => r.replyRate));
+    document.getElementById('breakdown-table').innerHTML = b.rows.length ? b.rows.map(r => `<tr${r.small ? ' style="color:var(--text-secondary)"' : ''}>
+        <td><strong>${esc(r.label)}</strong></td>
+        <td>${r.delivered}</td>
+        <td>${r.replied}</td>
+        <td>${r.positive}</td>
+        <td style="min-width:150px"><div style="display:flex;align-items:center;gap:8px"><span style="min-width:48px">${rate(r.replyRate)}</span><div class="progress-bar" style="flex:1;margin:0"><div class="progress-fill blue" style="width:${Math.round(r.replyRate / top * 100)}%${r.small ? ';opacity:.35' : ''}"></div></div></div></td>
+        <td>${r.small ? '<span class="badge badge-pending">Örnek küçük</span>' : ''}</td>
+      </tr>`).join('') : '<tr><td colspan="6" style="color:var(--text-secondary)">Henüz ulaşan mail yok.</td></tr>';
+    document.getElementById('breakdown-note').innerHTML = !b.rows.length ? ''
+      : `<span>${`Oran, ulaşan maillere göre yanıt oranıdır. Ulaşan maili ${b.minSample} adetten az olan satırda oran yorumlanmamalıdır.`}</span>${b.mode === 'sim' ? ' <span>Bu değerler simülasyondur.</span>' : ''}`;
+  },
+
   loadDashboard() {
+    this.renderInsights();
     const leads = this.getFilteredLeads();
     const m = this.sendMetrics(leads);
     const f = v => (v == null ? '-' : `%${v.toLocaleString(LOCALE)}`);
@@ -4446,5 +4604,5 @@ function jsArg(value) {
 // teknik olarak geçerli olabilse de kabul edilmez (sunucudaki desenle aynı).
 const EMAIL_OK = /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
 
-document.addEventListener('DOMContentLoaded', async () => { await store.sync(); app.init(); });
+document.addEventListener('DOMContentLoaded', async () => { await store.sync(); app.init(); app.maybeStartTour(); });
 window.addEventListener('pagehide', () => store.flush());

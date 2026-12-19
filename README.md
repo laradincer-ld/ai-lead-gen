@@ -2,12 +2,14 @@
 
 An outbound sales workspace for a small B2B team: define who you sell to, find the companies and people, write a personal first email and two follow-ups with Claude, approve every message yourself, send from a pool of Gmail mailboxes, and route the replies to the right sales rep.
 
-It is a working application, not a prototype of one screen: about 385 automated tests, a deployment on Cloud Run with PostgreSQL, and a public read-only demo.
+It is a working application, not a prototype of one screen: about 395 automated tests, a deployment on Cloud Run with PostgreSQL, and a public read-only demo.
 
 **Try it (no sign-in, sample data, nothing is sent):**
 
 - English: https://leadgen-demo-en-344629457065.europe-west1.run.app
 - Turkish: https://leadgen-demo-344629457065.europe-west1.run.app
+
+The demo opens with a short guided tour (eight steps, two minutes) that walks through the funnel, the agent, approval and reply handling. You can restart it from the banner at the top.
 
 The product was built for the Turkish market, so Turkish is the source language of the interface and of the generated emails. The English interface is a translation layer on top; see [Languages](#languages).
 
@@ -31,6 +33,7 @@ Company profile → ICP → find leads → overlap check → AI email + 2 follow
 | Replies | A background job reads replies, classifies them (interested, wants information, later, wrong person, not interested, unsubscribe, auto-reply), assigns a rep, drafts an answer and opens a HubSpot deal for warm replies. |
 | Handoff | The BDR introduces the assigned rep in the same thread; later customer replies are forwarded to the rep. |
 | Campaign agent | You write the goal in one sentence. Claude researches companies, changes its approach when results are weak, looks up decision makers and returns a list with its reasoning. It cannot send or save anything. |
+| Dashboard | A campaign funnel (lead → email ready → approved → sent → delivered → reply → positive reply → handed off) with the conversion at each step, and a "what works" table that breaks reply rate down by hook, sector, title, email engine or sending mailbox. Rows with fewer than five delivered emails are flagged as a small sample. |
 | Prospect pool | A separate scoring module (`potential/`) that learns from order history and ranks new businesses 0–100 with an explanation. Runs on synthetic data only, and says so on screen. |
 
 ## Guardrails
@@ -84,7 +87,7 @@ npm run demo:en
 npm test
 ```
 
-About 385 tests in roughly ten seconds. A fake layer loaded into the server process imitates Google OAuth, Gmail, Claude, Apollo, Lusha, Hunter and HubSpot in memory; any unknown outbound address fails the test, so the suite cannot reach a real service or spend credits. The browser script runs in Node against a fake DOM, which is how the business rules and the end-to-end flow are covered without a browser.
+About 395 tests in roughly ten seconds. A fake layer loaded into the server process imitates Google OAuth, Gmail, Claude, Apollo, Lusha, Hunter and HubSpot in memory; any unknown outbound address fails the test, so the suite cannot reach a real service or spend credits. The browser script runs in Node against a fake DOM, which is how the business rules and the end-to-end flow are covered without a browser.
 
 ## How it is built
 
@@ -107,7 +110,7 @@ The language of the emails is a separate setting in the company profile (Turkish
 
 - Verified against real services: Google sign-in, Gmail sending and reply reading in test mode, Claude email generation, web research (one run, five companies, all real and source-verified), the campaign agent with Claude and Hunter (two runs, the second with campaign memory).
 - Covered only by fake services so far: follow-up sequences on real Gmail, the mailbox pool with several real accounts, handoff, HubSpot, Lusha, the Vertex AI providers.
-- Simulated by design: opens, bounces and replies when Gmail is not connected, everything in the demo, and all data in the prospect pool. None of it is presented as a result.
+- Simulated by design: opens, bounces and replies when Gmail is not connected, everything in the demo, and all data in the prospect pool. None of it is presented as a result. The demo's sample campaign is scripted so the dashboard has something to show: which leads reply is written in the seed script, so the pattern you see there (emails with a hook getting more replies) is an illustration, not a finding.
 
 The full list, including known limits, is at the end of [CLAUDE.md](CLAUDE.md).
 

@@ -1352,7 +1352,9 @@
   "Zaten müşteri": "Already a customer",
   "zincir": "chain",
   "Zincir işletme.": "Chain business.",
-  "Zorunlu alanlar: {0}": "Required fields: {0}"
+  "Zorunlu alanlar: {0}": "Required fields: {0}",
+  "Mail dili": "Email language",
+  "Mailler, takipler, alt bilgi ve cevap taslakları bu dilde yazılır. Arayüz dilinden bağımsızdır.": "Emails, follow-ups, the footer and reply drafts are written in this language. It is independent of the interface language."
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = D; else root.I18N_EN = D;
 })(typeof window !== 'undefined' ? window : globalThis);

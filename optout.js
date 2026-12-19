@@ -6,18 +6,24 @@ const LINK_OPTOUT_TEXT = 'Bundan sonra e-posta almak istemiyorsanız aşağıdak
 // Bağlantının görünen metni. Biçimli (HTML) mailde bu kelimeye gömülür; düz metin sürümünde "metin: adres" olarak yazılır.
 const DEFAULT_LINK_LABEL = 'Listeden çık';
 
+// Mail dili (Şirket Profili → company.language): 'en' ise varsayılan metinler arayüz sözlüğündeki İngilizce karşılıklarıyla
+// yazılır. Tarayıcı aynı sözlüğü kullandığı için (profiles.js → CL) iki tarafın ürettiği metin birebir aynıdır.
+const EN = require('./public/i18n-en.js');
+const isEnglish = (company) => Boolean(company && company.language === 'en');
+const inLang = (text, company) => (isEnglish(company) && EN[text]) || text;
+
 // Bağlantı yalnızca uygulamanın dış adresi ve imza anahtarı tanımlıysa üretilebilir.
 const linkAvailable = () => Boolean(String(process.env.APP_BASE_URL || '').trim() && String(process.env.SESSION_SECRET || '').length >= 32);
 
 function textFor(company) {
   const custom = String((company && company.optout_text) || '').trim();
   if (custom && custom !== LEGACY_OPTOUT_TEXT && custom !== LINK_OPTOUT_TEXT) return custom;
-  return linkAvailable() ? LINK_OPTOUT_TEXT : LEGACY_OPTOUT_TEXT;
+  return inLang(linkAvailable() ? LINK_OPTOUT_TEXT : LEGACY_OPTOUT_TEXT, company);
 }
 
 // Şirket Profili'ndeki bağlantı metni (ör. "Unsubscribe"); tek satır, en fazla 60 karakter.
 function labelFor(company) {
-  return String((company && company.unsubscribe_label) || '').replace(/[\r\n<>]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || DEFAULT_LINK_LABEL;
+  return String((company && company.unsubscribe_label) || '').replace(/[\r\n<>]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || inLang(DEFAULT_LINK_LABEL, company);
 }
 
 const htmlEscape = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -33,7 +39,8 @@ function withLink(body, url, label, trailer = '') {
 // Gelen yanıtta alıntılanmış kendi alt bilgimizi ayıklamak için: bugüne kadar kullanılmış olabilecek tüm ret metinleri,
 // bağlantı metinleri ve çıkış adresleri. Ayıklanmazsa alıntıdaki "listeden çık" ifadesi ret talebi sayılırdı.
 function variants(company) {
-  return [...new Set([textFor(company), String((company && company.optout_text) || '').trim(), LEGACY_OPTOUT_TEXT, LINK_OPTOUT_TEXT].filter(Boolean))];
+  // İki dildeki varsayılan metinler her zaman ayıklanır: mail dili sonradan değişmiş olabilir.
+  return [...new Set([textFor(company), String((company && company.optout_text) || '').trim(), LEGACY_OPTOUT_TEXT, LINK_OPTOUT_TEXT, EN[LEGACY_OPTOUT_TEXT], EN[LINK_OPTOUT_TEXT]].filter(Boolean))];
 }
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function stripFooterParts(text, company) {
@@ -46,4 +53,4 @@ function stripFooterParts(text, company) {
   return t;
 }
 
-module.exports = { LEGACY_OPTOUT_TEXT, LINK_OPTOUT_TEXT, DEFAULT_LINK_LABEL, linkAvailable, textFor, labelFor, withLink, variants, stripFooterParts };
+module.exports = { isEnglish, LEGACY_OPTOUT_TEXT, LINK_OPTOUT_TEXT, DEFAULT_LINK_LABEL, linkAvailable, textFor, labelFor, withLink, variants, stripFooterParts };

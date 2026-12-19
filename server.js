@@ -761,24 +761,36 @@ function readUnsubToken(token) {
   } catch { return null; }
 }
 const htmlEscape = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const unsubPage = (title, body) => `<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+// Çıkış sayfası alıcıya mailin diliyle açılır (Şirket Profili → mail dili).
+const UNSUB_TEXT = {
+  tr: { invalid: 'Bağlantı geçersiz', invalidHelp: 'Bu bağlantı tanınmadı. Listeden çıkmak için aldığınız e-postayı "Listeden çıkar" yazarak yanıtlayabilirsiniz.', invalidShort: 'Bu bağlantı tanınmadı.',
+    ask: 'Listeden çıkmak istiyor musunuz?', will: (email, who) => `<strong>${email}</strong> adresine ${who} tarafından bir daha e-posta gönderilmeyecek.`, sender: 'bu gönderen', confirm: 'Evet, listeden çıkar',
+    done: 'Listeden çıkarıldınız', doneBody: (email) => `<strong>${email}</strong> adresine bir daha e-posta gönderilmeyecek. Rahatsızlık verdiysek özür dileriz.` },
+  en: { invalid: 'Invalid link', invalidHelp: 'This link was not recognised. To unsubscribe, reply to the email you received with "Unsubscribe".', invalidShort: 'This link was not recognised.',
+    ask: 'Do you want to unsubscribe?', will: (email, who) => `${who} will not send any further emails to <strong>${email}</strong>.`, sender: 'This sender', confirm: 'Yes, unsubscribe',
+    done: 'You have been unsubscribed', doneBody: (email) => `No further emails will be sent to <strong>${email}</strong>. We apologise for any inconvenience.` }
+};
+const unsubLang = (company) => (optout.isEnglish(company) ? 'en' : 'tr');
+const unsubPage = (title, body, lang = 'tr') => `<!doctype html><html lang="${lang}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>${htmlEscape(title)}</title><body style="font-family:system-ui,sans-serif;max-width:480px;margin:80px auto;padding:0 20px;line-height:1.6;color:#1f2937">
 <h2 style="font-size:22px">${htmlEscape(title)}</h2>${body}</body></html>`;
 
 app.get('/u/:token', wrap(async (req, res) => {
   const t = readUnsubToken(req.params.token);
-  if (!t) return res.status(400).send(unsubPage('Bağlantı geçersiz', '<p>Bu bağlantı tanınmadı. Listeden çıkmak için aldığınız e-postayı "Listeden çıkar" yazarak yanıtlayabilirsiniz.</p>'));
   const company = (await loadCompany()) || {};
-  res.send(unsubPage('Listeden çıkmak istiyor musunuz?', `<p><strong>${htmlEscape(t.email)}</strong> adresine ${htmlEscape(company.name || 'bu gönderen')} tarafından bir daha e-posta gönderilmeyecek.</p>
-<form method="post"><button style="font-size:16px;padding:10px 20px;border:0;border-radius:8px;background:#b91c1c;color:#fff;cursor:pointer">Evet, listeden çıkar</button></form>`));
+  const lang = unsubLang(company), T = UNSUB_TEXT[lang];
+  if (!t) return res.status(400).send(unsubPage(T.invalid, `<p>${htmlEscape(T.invalidHelp)}</p>`, lang));
+  res.send(unsubPage(T.ask, `<p>${T.will(htmlEscape(t.email), htmlEscape(company.name || T.sender))}</p>
+<form method="post"><button style="font-size:16px;padding:10px 20px;border:0;border-radius:8px;background:#b91c1c;color:#fff;cursor:pointer">${htmlEscape(T.confirm)}</button></form>`, lang));
 }));
 
 app.post('/u/:token', wrap(async (req, res) => {
   const t = readUnsubToken(req.params.token);
-  if (!t) return res.status(400).send(unsubPage('Bağlantı geçersiz', '<p>Bu bağlantı tanınmadı.</p>'));
+  const lang = unsubLang(await loadCompany()), T = UNSUB_TEXT[lang];
+  if (!t) return res.status(400).send(unsubPage(T.invalid, `<p>${htmlEscape(T.invalidShort)}</p>`, lang));
   // Anahtar güne bağlıdır: aynı gün tekrar tıklama yeni kayıt açmaz, kayıt geri alındıktan sonraki bir talep yine yazılır.
   await seq.optOut(t.email, { source: 'link', note: 'Maildeki "listeden çık" bağlantısı', key: `link:${new Date().toISOString().slice(0, 10)}` });
-  res.send(unsubPage('Listeden çıkarıldınız', `<p><strong>${htmlEscape(t.email)}</strong> adresine bir daha e-posta gönderilmeyecek. Rahatsızlık verdiysek özür dileriz.</p>`));
+  res.send(unsubPage(T.done, `<p>${T.doneBody(htmlEscape(t.email))}</p>`, lang));
 }));
 
 // ── Temsilcinin cevabını aynı konuşmaya gönderme ──

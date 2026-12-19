@@ -521,7 +521,8 @@ function stripOwnFooter(text) {
     .replace(new RegExp(`(${labels})\\s*:?\\s*<?https?:\\/\\/\\S+\\/u\\/[\\w.-]+>?`, 'gi'), ' ')
     .replace(/<?https?:\/\/\S+\/u\/[\w-]+\.[\w-]+>?/g, ' ')
     .replace(new RegExp(`^[ \\t>]*(${labels})[ \\t]*$`, 'gim'), ' ');
-  for (const v of new Set([optoutText(), activeProfile().company.optout_text, DEFAULT_OPTOUT_TEXT, LINK_OPTOUT_TEXT].filter(Boolean))) t = t.split(v).join(' ');
+  const english = typeof I18N !== 'undefined' ? [I18N.content(DEFAULT_OPTOUT_TEXT, 'en'), I18N.content(LINK_OPTOUT_TEXT, 'en')] : [];
+  for (const v of new Set([optoutText(), activeProfile().company.optout_text, DEFAULT_OPTOUT_TEXT, LINK_OPTOUT_TEXT, ...english].filter(Boolean))) t = t.split(v).join(' ');
   return t.split(/\n\s*—\s*\n/)[0].trim();
 }
 
@@ -908,7 +909,7 @@ const app = {
   },
 
   // ── Şirket Profili ──
-  _companyFields: ['name', 'website', 'offering', 'description', 'value_props', 'proof_points', 'cta', 'tone', 'sender_name', 'sender_title', 'sending_domain', 'reps', 'rep_rule', 'followup_days', 'notify_email', 'unsubscribe_label', 'accent',
+  _companyFields: ['name', 'website', 'offering', 'description', 'value_props', 'proof_points', 'cta', 'tone', 'language', 'sender_name', 'sender_title', 'sending_domain', 'reps', 'rep_rule', 'followup_days', 'notify_email', 'unsubscribe_label', 'accent',
     'legal_name', 'registry_no', 'address', 'phone', 'optout_text'],
 
   loadCompanyForm() {

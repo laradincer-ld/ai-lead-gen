@@ -22,16 +22,23 @@ const SECTOR_SYN = {
   medya: ['media', 'broadcast', 'entertainment'], holding: ['conglomerate', 'holding']
 };
 
-// ── Yanıt sınıflandırma (kural tabanlı, Türkçe) ──
+// ── Yanıt sınıflandırma (kural tabanlı; her sınıfta önce Türkçe, sonra İngilizce ifadeler) ──
 // Öncelik sırası önemlidir: "ilgilenmiyoruz" gibi olumsuzlar "ilgilen…" olumlularından önce yakalanır.
 const REPLY_RULES = [
-  ['unsubscribe', ['listeden çıkar', 'listenizden çıkar', 'abonelikten', 'bir daha yazma', 'bir daha mail', 'rahatsız etme', 'mail atmayın', 'yazmayın', 'unsubscribe', 'beni çıkarın', 'bizi çıkarın', 'adresimi silin']],
-  ['ooo', ['ofis dışında', 'izinde', 'otomatik yanıt', 'out of office', 'tatilde', 'yıllık izin', 'dönüş tarihi']],
-  ['wrong_person', ['doğru kişi', 'ilgili kişi', 'yönlendir', 'sorumluluğumda değil', 'ilgili birim', 'arkadaşıma', 'iletiyorum', 'ilgili arkadaş', 'satın alma departman']],
-  ['not_interested', ['ilgilenmiyoruz', 'ilgilenmiyorum', 'ihtiyacımız yok', 'memnunuz', 'mevcut firmamız', 'düşünmüyoruz', 'gerek yok', 'istemiyoruz', 'uygun değil']],
-  ['later', ['ileride', 'ilerleyen', 'ay sonra', 'önümüzdeki', 'yıl başı', 'bütçe', 'şimdilik', 'sonra dönelim', 'daha sonra', 'sözleşmemiz', 'dönem sonu']],
-  ['interested', ['görüşme', 'görüşelim', 'toplantı', 'demo', 'arayın', 'müsait', 'randevu', 'telefon', 'ilgileniyoruz', 'ilgileniyorum', 'ilgimizi çekti', 'uygun bir zaman', 'konuşalım']],
-  ['info', ['fiyat', 'teklif', 'bilgi', 'detay', 'sunum', 'katalog', 'koşul', 'nasıl çalışıyor']]
+  ['unsubscribe', ['listeden çıkar', 'listenizden çıkar', 'abonelikten', 'bir daha yazma', 'bir daha mail', 'rahatsız etme', 'mail atmayın', 'yazmayın', 'unsubscribe', 'beni çıkarın', 'bizi çıkarın', 'adresimi silin',
+    'remove me', 'stop emailing', 'stop sending', 'take me off', 'do not contact', "don't contact", 'opt out', 'opt-out']],
+  ['ooo', ['ofis dışında', 'izinde', 'otomatik yanıt', 'out of office', 'tatilde', 'yıllık izin', 'dönüş tarihi',
+    'automatic reply', 'auto-reply', 'autoreply', 'on leave', 'annual leave', 'on vacation', 'away from the office']],
+  ['wrong_person', ['doğru kişi', 'ilgili kişi', 'yönlendir', 'sorumluluğumda değil', 'ilgili birim', 'arkadaşıma', 'iletiyorum', 'ilgili arkadaş', 'satın alma departman',
+    'right person', 'wrong person', 'not responsible', 'please contact', 'reach out to', 'forwarding your', 'forwarded your']],
+  ['not_interested', ['ilgilenmiyoruz', 'ilgilenmiyorum', 'ihtiyacımız yok', 'memnunuz', 'mevcut firmamız', 'düşünmüyoruz', 'gerek yok', 'istemiyoruz', 'uygun değil',
+    'not interested', 'no thanks', 'no thank you', 'happy with our', 'no need', 'not a fit', 'not looking']],
+  ['later', ['ileride', 'ilerleyen', 'ay sonra', 'önümüzdeki', 'yıl başı', 'bütçe', 'şimdilik', 'sonra dönelim', 'daha sonra', 'sözleşmemiz', 'dönem sonu',
+    'next quarter', 'next year', 'next month', 'not right now', 'not now', 'get back to me', 'in a few months', 'budget', 'at the moment']],
+  ['interested', ['görüşme', 'görüşelim', 'toplantı', 'demo', 'arayın', 'müsait', 'randevu', 'telefon', 'ilgileniyoruz', 'ilgileniyorum', 'ilgimizi çekti', 'uygun bir zaman', 'konuşalım',
+    'interested', 'a call', 'call me', 'meeting', 'available', "let's talk", 'let us talk', 'schedule', 'happy to chat']],
+  ['info', ['fiyat', 'teklif', 'bilgi', 'detay', 'sunum', 'katalog', 'koşul', 'nasıl çalışıyor',
+    'pricing', 'price', 'quote', 'more information', 'details', 'brochure', 'presentation', 'how does it work']]
 ];
 const REPLY_META = {
   interested:     { label: 'İlgili — görüşme istiyor', priority: 'Sıcak', badge: 'badge-clean',    action: '24 saat içinde ara veya toplantı öner' },

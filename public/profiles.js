@@ -11,11 +11,10 @@
 const DEFAULT_OPTOUT_TEXT = 'Bundan sonra e-posta almak istemiyorsanız bu e-postayı "Listeden çıkar" yazarak yanıtlamanız yeterli; adresinizi listemizden hemen çıkarırız.';
 const LINK_OPTOUT_TEXT = 'Bundan sonra e-posta almak istemiyorsanız aşağıdaki bağlantıdan tek tıkla listeden çıkabilirsiniz.';
 const DEFAULT_UNSUBSCRIBE_LABEL = 'Listeden çık';
-// Üretilen içeriğin dili: şablon mail ve takipler, hitap, alt bilgi, cevap taslağı, simülasyon yanıtı, örnek leadler.
-// `company.language` 'en' ise bu metinler üretilirken sözlükten (i18n-en.js) İngilizceye çevrilir (CL). Arayüz
-// dilinden bağımsızdır. Şimdilik yalnızca İngilizce demo verisi kullanır ve Şirket Profili ekranında alanı yoktur:
-// Claude istemleri, kural tabanlı yanıt sınıflandırma ve sunucudaki ret metni denetimi Türkçedir, yani İngilizce
-// içerikle gerçek gönderim desteklenmez (sunucu ret satırını bulamaz ve göndermez).
+// Mail dili (Şirket Profili → "Mail dili", company.language: 'tr' varsayılan | 'en'): şablon mail ve takipler, hitap,
+// alt bilgi ve ret metni, cevap ve tanıştırma taslağı, simülasyon yanıtı ve örnek leadler bu dilde üretilir. 'en' ise
+// metinler sözlükten (i18n-en.js) İngilizceye çevrilir (CL); arayüz dilinden bağımsızdır. Sunucu aynı sözlüğü kullanır
+// (optout.js), Claude'a giden istem de çıktıyı bu dilde ister (llm.js).
 const contentLang = (co) => ((co || activeProfile().company).language === 'en' ? 'en' : 'tr');
 const CL = (text, co) => (contentLang(co) === 'en' && typeof I18N !== 'undefined' ? I18N.content(text, 'en') : text);
 const lowerFor = (text, co) => String(text || '').toLocaleLowerCase(contentLang(co) === 'en' ? 'en-GB' : 'tr-TR');
@@ -42,7 +41,7 @@ const COMPANY_DEFAULTS = {
   // Her mailin altına eklenen gönderen kimliği ve ret yolu (bkz. app.js → emailFooter).
   legal_name: '', registry_no: '', address: '', phone: '',
   optout_text: '', // boş: metin kendiliğinden seçilir (bkz. optoutText)
-  // Üretilen içeriğin dili: 'tr' ya da 'en' (bkz. CL). Ekranda alanı yoktur; İngilizce demo verisi 'en' kullanır.
+  // Mail dili: 'tr' ya da 'en' (bkz. CL).
   language: 'tr',
   // Maildeki çıkış bağlantısının görünen metni (bağlantı bu kelimeye gömülür); boşsa "Listeden çık".
   unsubscribe_label: ''

@@ -138,9 +138,15 @@ const SCHEMA = {
 const lines = (v) => String(v || '').split('\n').map((s) => s.trim()).filter(Boolean);
 const bullet = (arr) => (arr.length ? arr.map((s) => `- ${s}`).join('\n') : '(yok)');
 
+// Mail dili Şirket Profili'nden gelir (company.language). Talimatlar tek dilde (Türkçe) durur, yalnızca çıktının dili
+// değişir: iki ayrı istem tutmak kuralların iki yerde ayrışmasına yol açardı.
+const isEnglish = (company) => Boolean(company && company.language === 'en');
+const OUTPUT_ENGLISH = 'Write the email in English: subject, paragraphs and follow-ups must be natural business English. These instructions are in Turkish, but nothing Turkish may appear in your output; company and person names stay as given.';
+
 function systemPrompt(company, days = [3, 7]) {
   const formal = company.tone !== 'samimi';
-  return `Sen ${company.name} adına B2B ilk temas (soğuk) e-postası yazan deneyimli bir satış temsilcisisin. Türkçe yazıyorsun.
+  const en = isEnglish(company);
+  return `Sen ${company.name} adına B2B ilk temas (soğuk) e-postası yazan deneyimli bir satış temsilcisisin. ${en ? OUTPUT_ENGLISH : 'Türkçe yazıyorsun.'}
 
 Şirket bilgileri (yalnızca bunları kullan):
 - Şirket: ${company.name}${company.website ? ` (${company.website})` : ''}
@@ -150,14 +156,14 @@ function systemPrompt(company, days = [3, 7]) {
 ${bullet(lines(company.value_props))}
 - Kanıtlanmış bilgiler (rakam, referans, sertifika):
 ${bullet(lines(company.proof_points))}
-- İstenen çağrı: ${company.cta || '15 dakikalık kısa bir görüşme'}
+- İstenen çağrı: ${company.cta || (en ? 'a short 15-minute call' : '15 dakikalık kısa bir görüşme')}
 
 Kurallar:
 - Hiçbir rakam, müşteri adı, oran veya garanti uydurma. Yalnızca yukarıdaki kanıtlanmış bilgileri kullan; liste boşsa rakam verme.
 - Alıcı hakkında yalnızca verilen bilgileri kullan. "Kanca" verilmişse ilk paragrafı onunla aç; verilmemişse kişiselleştirilmiş bir gözlem uydurma.
-- ${formal ? 'Resmî ve saygılı yaz, "siz" diye hitap et.' : 'Samimi ama profesyonel yaz, "siz" diye hitap et.'}
+- ${en ? (formal ? 'Resmî ve saygılı bir iş İngilizcesi kullan.' : 'Samimi ama profesyonel bir iş İngilizcesi kullan.') : (formal ? 'Resmî ve saygılı yaz, "siz" diye hitap et.' : 'Samimi ama profesyonel yaz, "siz" diye hitap et.')}
 - 90-140 kelime, 2-4 kısa paragraf. Son paragraf tek ve net bir çağrı olsun (soru cümlesiyle bitsin).
-- Hitap ("Sayın ...") ve imza yazma; onları uygulama ekliyor. Madde işareti, emoji, büyük harfle bağırma yok.
+- Hitap (${en ? '"Dear ..."' : '"Sayın ..."'}) ve imza yazma; onları uygulama ekliyor. Madde işareti, emoji, büyük harfle bağırma yok.
 - Metinde [[...]] biçiminde bir yer tutucu varsa (ör. [[YONLENDIREN]]) onu harfi harfine koru; yerine isim uydurma.
 - Konu satırı kısa, merak uyandıran ve alıcının firmasına özel olsun; "fırsat", "kampanya", "ücretsiz" gibi spam kelimelerinden kaçın.
 
@@ -211,7 +217,7 @@ const REPLY_SCHEMA = {
   type: 'object',
   properties: {
     category: { type: 'string', enum: REPLY_CATEGORIES },
-    reason: { type: 'string', description: 'Türkçe, tek cümle: neden bu sınıf (yanıttaki ifadeye dayanarak)' },
+    reason: { type: 'string', description: 'Tek cümle: neden bu sınıf (yanıttaki ifadeye dayanarak); dili sistem mesajında belirtilir' },
     draft_paragraphs: { type: 'array', items: { type: 'string' }, description: 'Temsilcinin göndereceği cevabın gövdesi; hitap ve imza hariç. ooo ve unknown için boş dizi.' },
     follow_up_on: { type: 'string', description: 'Yanıtta yeniden iletişim için bir zaman geçiyorsa (ör. "ocak ayında", "3 ay sonra", ofis dışı dönüş tarihi) o tarih, YYYY-AA-GG; geçmiyorsa boş metin. Ay verilmişse ayın ilk iş günü.' },
     referral: {
@@ -224,7 +230,8 @@ const REPLY_SCHEMA = {
 };
 
 function replySystemPrompt(company) {
-  return `${company.name || 'Şirket'} adına gönderilmiş bir B2B ilk temas e-postasına gelen yanıtı sınıflandırıyor ve satış temsilcisi için Türkçe bir cevap taslağı hazırlıyorsun.
+  const en = isEnglish(company);
+  return `${company.name || 'Şirket'} adına gönderilmiş bir B2B ilk temas e-postasına gelen yanıtı sınıflandırıyor ve satış temsilcisi için ${en ? 'bir cevap taslağı hazırlıyorsun. Write the reason and the reply draft in English; these instructions are in Turkish, but nothing Turkish may appear in your output.' : 'Türkçe bir cevap taslağı hazırlıyorsun. Gerekçeyi de Türkçe yaz.'}
 
 Sınıflar:
 - interested: görüşme, demo, toplantı istiyor ya da açıkça ilgileniyor
@@ -237,8 +244,8 @@ Sınıflar:
 - unknown: anlamı belirsiz, çok kısa ya da sınıflandırılamıyor
 
 Cevap taslağı kuralları:
-- Şirket bilgileri: ${company.offering || '-'}. Çağrı: ${company.cta || 'kısa bir görüşme'}. Kanıtlanmış bilgiler: ${String(company.proof_points || '').split('\n').filter(Boolean).join('; ') || 'yok'}.
-- Fiyat, indirim, tarih, garanti veya yukarıda olmayan hiçbir bilgiyi uydurma; gerekirse [gün/saat], [fiyat bilgisi] gibi köşeli parantezli yer tutucu bırak.
+- Şirket bilgileri: ${company.offering || '-'}. Çağrı: ${company.cta || (en ? 'a short call' : 'kısa bir görüşme')}. Kanıtlanmış bilgiler: ${String(company.proof_points || '').split('\n').filter(Boolean).join('; ') || 'yok'}.
+- Fiyat, indirim, tarih, garanti veya yukarıda olmayan hiçbir bilgiyi uydurma; gerekirse ${en ? '[day/time], [pricing]' : '[gün/saat], [fiyat bilgisi]'} gibi köşeli parantezli yer tutucu bırak.
 - ${company.tone === 'samimi' ? 'Samimi ama profesyonel' : 'Resmî ve saygılı'}, kısa (2-3 paragraf). Hitap ve imza yazma.
 - unsubscribe için yalnızca talebin alındığını ve bir daha yazılmayacağını söyleyen tek cümle; not_interested için kibarca teşekkür; ooo ve unknown için boş dizi.`;
 }

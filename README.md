@@ -2,7 +2,7 @@
 
 An outbound sales workspace for a small B2B team: define who you sell to, find the companies and people, write a personal first email and two follow-ups with Claude, approve every message yourself, send from a pool of Gmail mailboxes, and route the replies to the right sales rep.
 
-It is a working application, not a prototype of one screen: about 350 automated tests, a deployment on Cloud Run with PostgreSQL, and a public read-only demo.
+It is a working application, not a prototype of one screen: about 375 automated tests, a deployment on Cloud Run with PostgreSQL, and a public read-only demo.
 
 **Try it (no sign-in, sample data, nothing is sent):**
 
@@ -84,7 +84,7 @@ npm run demo:en
 npm test
 ```
 
-About 350 tests in roughly ten seconds. A fake layer loaded into the server process imitates Google OAuth, Gmail, Claude, Apollo, Lusha, Hunter and HubSpot in memory; any unknown outbound address fails the test, so the suite cannot reach a real service or spend credits. The browser script runs in Node against a fake DOM, which is how the business rules and the end-to-end flow are covered without a browser.
+About 375 tests in roughly ten seconds. A fake layer loaded into the server process imitates Google OAuth, Gmail, Claude, Apollo, Lusha, Hunter and HubSpot in memory; any unknown outbound address fails the test, so the suite cannot reach a real service or spend credits. The browser script runs in Node against a fake DOM, which is how the business rules and the end-to-end flow are covered without a browser.
 
 ## How it is built
 
@@ -101,7 +101,7 @@ A file-by-file map and the rules that must not be loosened are in [CLAUDE.md](CL
 
 Interface text stays Turkish in the source. When the language is English, `public/i18n.js` translates what reaches the screen from a dictionary keyed by the Turkish string (`public/i18n-en.js`); a test fails if a new string has no translation. The English demo also loads English sample data.
 
-English is interface and demo only. The prompts, the rule-based reply classifier and the server's opt-out check are Turkish, so sending English emails is not supported yet.
+The language of the emails is a separate setting in the company profile (Turkish or English). With English selected, Claude is asked to write in English, the footer and opt-out line, reply drafts and the unsubscribe page are English, and the rule-based reply classifier recognises English phrases as well. The instructions to the model stay in one language so that the rules cannot drift apart; only the output language changes. English emails have been tested with fake services only, not yet with the real Claude API or real Gmail.
 
 ## What is real and what is not
 

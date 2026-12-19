@@ -180,6 +180,9 @@ describe('temsilciye devretme ve temsilci değiştirme (arayüz)', () => {
   });
 
   it('devir sonrası gelen yanıt leadin ilk yanıtını ve temsilcisini değiştirmez; devir kaydının altına eklenir', async () => {
+    // Önceki adımlardaki değişiklikler (temsilci, devir) sunucuya yazılmadan yanıt gelirse sunucudaki eski kayıt kazanır;
+    // test bu yarışı değil devir sonrası yanıt kuralını sınar, o yüzden bekleyen kayıtlar önce yazılır.
+    await ui.store._pushRecords();
     const before = plain(cur().reply);
     await s.world('gmailIncoming', { account: SENDER, threadId: cur().gmail_thread_id, from: 'kisi1@firma1.example', text: 'Salı günü görüşebiliriz.' });
     await ui.app.checkGmailReplies(true);

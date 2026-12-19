@@ -61,7 +61,7 @@ These are single runs, not benchmarks. The second agent run was better than the 
 
 1. Send one small real campaign and measure positive-reply rate per hook type.
 2. Run the same goal with and without campaign memory side by side, to measure what memory actually adds.
-3. Support English email generation end to end (prompts, classifier rules, opt-out check).
+3. Verify English email generation against the real Claude API and Gmail. It is implemented (output language, opt-out check, unsubscribe page, classifier phrases) but so far tested only with fake services.
 4. Move the remaining rules to the server and make the data model multi-tenant.
 
 ## How I worked

@@ -658,6 +658,7 @@ async function sendTracked({ sender, to, cc, subject, body, fromName, leadId, pr
   const files = await loadAttachments(profile, fileIds);
   const r = await gmail.send(sender, {
     to: actualTo, cc: redirect ? null : cc, subject: finalSubject, fromName, threadId, inReplyTo, unsubscribeUrl: unsub,
+    optOutSubject: optout.isEnglish(await loadCompany()) ? gmail.OPT_OUT_SUBJECT_EN : gmail.OPT_OUT_SUBJECT,
     body: content.text, html: content.html, attachments: files
   });
   await db.run(`INSERT INTO send_log (sender, recipient, original_recipient, subject, gmail_message_id, gmail_thread_id, lead_id, profile_id, sent_at)

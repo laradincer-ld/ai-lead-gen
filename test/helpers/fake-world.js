@@ -97,8 +97,10 @@ function gmailApi(url, init) {
     return msgs.length ? json({ id: match[1], messages: msgs.map((m) => apiMessage(m, true)) }) : json({ error: { message: 'Not Found' } }, 404);
   }
   if (path === '/messages') {
-    // Yalnızca uygulamanın yaptığı arama desteklenir: "Listeden çıkar" konulu, bizden olmayan mailler.
-    const hits = mine.filter((m) => !m.labelIds.includes('SENT') && /Listeden çıkar/i.test(hdr(m, 'Subject')));
+    // Yalnızca uygulamanın yaptığı arama desteklenir: sorgudaki konulardan birini içeren, bizden olmayan mailler.
+    // Gerçek Gmail gibi gevşek eşleşir (konunun içinde geçmesi yeter); tam eşleşmeyi uygulama kendisi denetler.
+    const phrases = [...String(url.searchParams.get('q') || '').matchAll(/subject:"([^"]+)"/g)].map((x) => x[1].toLowerCase());
+    const hits = mine.filter((m) => !m.labelIds.includes('SENT') && phrases.some((p) => String(hdr(m, 'Subject') || '').toLowerCase().includes(p)));
     return json({ messages: hits.map((m) => ({ id: m.id, threadId: m.threadId })) });
   }
   return json({ error: { message: `Sahte Gmail: desteklenmeyen yol ${path}` } }, 400);

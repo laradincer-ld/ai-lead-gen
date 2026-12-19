@@ -150,6 +150,9 @@ describe('İngilizce içerik: gönderim ve çıkış sayfası', () => {
     const [m] = await s.world('get', 'gmail.messages');
     assert.match(m.text, /Unsubscribe: https?:\/\/\S+\/u\/\S+/);
     assert.ok(!/Listeden çık/.test(m.text));
+    // Posta istemcisinin kendi çıkış düğmesi bu başlıktaki adrese mail atar; konusu da mailin dilindedir.
+    const lu = (m.headers.find((h) => h.name.toLowerCase() === 'list-unsubscribe') || {}).value;
+    assert.ok(lu.endsWith('<mailto:gonderen@test.example?subject=Unsubscribe>'), lu);
   });
 
   it('ret satırı olmayan ya da başka dildeki ret satırını taşıyan mail gönderilmez', async () => {
@@ -172,6 +175,17 @@ describe('İngilizce içerik: gönderim ve çıkış sayfası', () => {
     const done = await anon.post(link.pathname, {});
     assert.match(done.data, /You have been unsubscribed/);
     assert.deepEqual((await c.get('/api/suppression?profile=main')).data.entries.map((e) => e.email), ['jane@acme.example']);
+  });
+
+  it('posta istemcisinin çıkış düğmesiyle gelen "Unsubscribe" konulu mail ret sayılır; konusunda yalnızca geçen mail sayılmaz', async () => {
+    const optOuts = () => s.db().prepare("SELECT contact_email FROM interaction_history WHERE event_type = 'opt_out'").all().map((x) => x.contact_email);
+    await s.world('gmailIncoming', { account: 'gonderen@test.example', from: 'Bülten <news@bulten.example>', subject: 'How to unsubscribe from noise', text: '' });
+    await s.world('gmailIncoming', { account: 'gonderen@test.example', from: 'Bülten <news@bulten.example>', subject: 'Re: Listeden çıkarma hakkında', text: '' });
+    assert.equal((await s.cron()).data.opt_outs, 0);
+    await s.world('gmailIncoming', { account: 'gonderen@test.example', from: 'Sam Lee <sam@acme.example>', subject: ' unsubscribe ', text: '' });
+    assert.equal((await s.cron()).data.opt_outs, 1);
+    assert.ok(optOuts().includes('sam@acme.example'));
+    assert.ok(!optOuts().includes('news@bulten.example'), 'konusunda yalnızca geçen mailin göndereni ret listesine girmez');
   });
 });
 

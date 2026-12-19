@@ -82,7 +82,7 @@ function buildEntity({ body, html, attachments }) {
 // List-Unsubscribe: alıcının tek tıkla çıkabilmesi için (Gmail/Yahoo toplu gönderici kuralları).
 // threadId + inReplyTo verilirse mail aynı Gmail konuşmasına yanıt olarak gider (takip mailleri).
 // unsubscribeUrl verilirse Gmail ve Yahoo kendi "Abonelikten çık" düğmesini gösterir ve tek tıkla o adrese POST atar (RFC 8058).
-async function send(email, { to, cc, subject, body, html, attachments, fromName, threadId, inReplyTo, unsubscribeUrl }) {
+async function send(email, { to, cc, subject, body, html, attachments, fromName, threadId, inReplyTo, unsubscribeUrl, optOutSubject = OPT_OUT_SUBJECT }) {
   const from = fromName ? `${encodeHeader(oneLine(fromName).replace(/"/g, ''))} <${email}>` : email;
   const mime = [
     `From: ${from}`,
@@ -90,7 +90,7 @@ async function send(email, { to, cc, subject, body, html, attachments, fromName,
     ...(cc ? [`Cc: ${oneLine(cc)}`] : []),
     `Subject: ${encodeHeader(oneLine(subject))}`,
     'MIME-Version: 1.0',
-    `List-Unsubscribe: ${unsubscribeUrl ? `<${unsubscribeUrl}>, ` : ''}<mailto:${email}?subject=${encodeURIComponent(OPT_OUT_SUBJECT)}>`,
+    `List-Unsubscribe: ${unsubscribeUrl ? `<${unsubscribeUrl}>, ` : ''}<mailto:${email}?subject=${encodeURIComponent(optOutSubject)}>`,
     ...(unsubscribeUrl ? ['List-Unsubscribe-Post: List-Unsubscribe=One-Click'] : []),
     ...(inReplyTo ? [`In-Reply-To: ${oneLine(inReplyTo)}`, `References: ${oneLine(inReplyTo)}`] : []),
     buildEntity({ body, html, attachments })
@@ -169,13 +169,20 @@ async function repliesForThreads(email, threads) {
 // Gmail'in "Aboneliği iptal et" düğmesi, gönderdiğimiz List-Unsubscribe başlığındaki adrese
 // "Listeden çıkar" konulu yeni bir mail atar; bu mailler konuşma dışında olduğu için ayrıca aranır.
 // Her biri { message_id, email, received_at } olarak döner.
+// Konu mailin dilindedir (Şirket Profili → mail dili); dil sonradan değişmiş olabileceği için ikisi birlikte aranır.
+// Gmail araması gevşektir (konunun içinde geçmesi yeter), bu yüzden konunun tam olarak bu olduğu ayrıca denetlenir:
+// yoksa konusunda "unsubscribe" geçen herhangi bir bülten, göndereni için ret kaydı açardı.
 const OPT_OUT_SUBJECT = 'Listeden çıkar';
+const OPT_OUT_SUBJECT_EN = 'Unsubscribe';
+const OPT_OUT_SUBJECTS = [OPT_OUT_SUBJECT, OPT_OUT_SUBJECT_EN];
+const subjectKey = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('tr-TR');
 async function optOutRequests(email, days = 180) {
-  const q = encodeURIComponent(`subject:"${OPT_OUT_SUBJECT}" -from:me newer_than:${days}d`);
+  const q = encodeURIComponent(`{${OPT_OUT_SUBJECTS.map((s) => `subject:"${s}"`).join(' ')}} -from:me newer_than:${days}d`);
   const list = await gmailFetch(email, `/messages?q=${q}&maxResults=100`);
   const out = [];
   for (const { id } of list.messages || []) {
     const m = await gmailFetch(email, `/messages/${encodeURIComponent(id)}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`);
+    if (!OPT_OUT_SUBJECTS.some((s) => subjectKey(s) === subjectKey(header(m, 'Subject')) || subjectKey(s) === subjectKey(header(m, 'Subject')).replace(/i̇/g, 'i'))) continue;
     const from = header(m, 'From');
     const addr = (from.match(/<([^>]+)>/) || [null, from])[1].trim().toLowerCase();
     // Gönderen adresi dışarıdan gelir ve arayüzde gösterilir: yalnızca sade adresler kabul edilir (tırnak, parantez vb. yok).
@@ -185,4 +192,4 @@ async function optOutRequests(email, days = 180) {
   return out;
 }
 
-module.exports = { send, messageIdHeader, repliesForThreads, optOutRequests, OPT_OUT_SUBJECT, EMAIL_RE };
+module.exports = { send, messageIdHeader, repliesForThreads, optOutRequests, OPT_OUT_SUBJECT, OPT_OUT_SUBJECT_EN, EMAIL_RE };

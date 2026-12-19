@@ -186,6 +186,45 @@ describe('HubSpot CRM', () => {
     assert.equal(hs.notes[0].associations.length, 2, 'not hem kişiye hem firmaya bağlanır');
   });
 
+  it('arama yeni firmayı henüz görmüyorsa aynı firma ikinci kez açılmaz', async () => {
+    await s.world('set', 'hubspot.searchLag', true);
+    const lead = { ...LEAD, company_name: 'Gecikme A.Ş.', company_domain: 'gecikme.example', email: 'a@gecikme.example' };
+    const a = await c.post('/api/crm/sync', { lead });
+    const b = await c.post('/api/crm/sync', { lead });
+    await s.world('set', 'hubspot.searchLag', false);
+    assert.equal(a.data.company_id, b.data.company_id);
+    const hs = await s.world('get', 'hubspot');
+    assert.equal(hs.companies.filter((x) => x.properties.domain === 'gecikme.example').length, 1);
+  });
+
+  it('satış hattı özelleştirilmişse fırsat hattın ilk açık aşamasında açılır', async () => {
+    const custom = [{ id: 'default', label: 'Özel hat', stages: [['9001', 'Discovery', '0.1'], ['9002', 'Proposal', '0.5'], ['closedwon', 'Closed Won', '1.0'], ['closedlost', 'Closed Lost', '0.0']]
+      .map(([id, label, probability], i) => ({ id, label, displayOrder: i, metadata: { isClosed: String(i > 1), probability } })) }];
+    const t = await startServer({ env: { HUBSPOT_ACCESS_TOKEN: 'sahte' } });
+    try {
+      await t.world('set', 'hubspot.pipelines', custom);
+      const lead = { ...LEAD, email: 'b@ornek.example' };
+      const r = await t.client().post('/api/crm/sync', { lead, create_deal: 'Özel hat fırsatı' });
+      assert.equal(r.status, 200, JSON.stringify(r.data));
+      const r2 = await t.client().post('/api/crm/sync', { lead, create_deal: 'İkinci fırsat' });
+      assert.equal(r2.status, 200);
+      const hs = await t.world('get', 'hubspot');
+      assert.deepEqual(hs.deals.map((d) => d.properties.dealstage), ['9001', '9001']);
+      const posts = hs.calls.filter((x) => x.method === 'POST' && x.path === '/crm/v3/objects/deals').length;
+      assert.equal(posts, 3, 'yalnızca ilk fırsatta standart aşama denenir, sonra bulunan aşama hatırlanır');
+    } finally { await t.stop(); }
+  });
+
+  it('elle yazılan aşama hatta yoksa hata olduğu gibi döner, başka aşama seçilmez', async () => {
+    const t = await startServer({ env: { HUBSPOT_ACCESS_TOKEN: 'sahte', HUBSPOT_DEAL_STAGE: 'olmayan' } });
+    try {
+      const r = await t.client().post('/api/crm/sync', { lead: LEAD, create_deal: 'Fırsat' });
+      assert.equal(r.status, 502);
+      assert.match(r.data.error, /not a valid pipeline stage/);
+      assert.equal((await t.world('get', 'hubspot')).deals.length, 0);
+    } finally { await t.stop(); }
+  });
+
   it('e-postasız lead aktarılmaz; yetki hatası 400 döner', async () => {
     assert.equal((await c.post('/api/crm/sync', { lead: { ...LEAD, email: '' } })).status, 400);
     await s.world('set', 'hubspot.fail', { status: 403 });

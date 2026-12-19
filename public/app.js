@@ -2376,7 +2376,7 @@ const app = {
       this._composing = false;
       status.classList.add('hidden');
     }
-    if (stats.errors.length) this.toast(`${stats.errors.length} mail AI hatası nedeniyle şablonla üretildi: ${stats.errors[0]}`, 'error');
+    if (stats.errors.length) this.toast(`${stats.errors.length} mail AI hatası nedeniyle şablonla üretildi; metinleri göndermeden önce gözden geçirin. Hata: ${stats.errors[0]}`, 'error');
     if (stats.ai || stats.errors.length) this.checkAiStatus();
     return stats;
   },
@@ -2409,7 +2409,8 @@ const app = {
     const used = [...new Set(done.map(l => this.scenarioLabel(l.scenario_code, l)))].join(', ');
     const hooked = done.filter(l => l.hook).length;
     const n = stats.ai + stats.template;
-    this.toast(`${n} mail üretildi${stats.ai ? ` (${stats.ai} tanesi Claude ile)` : ' (şablon)'}, ${hooked} tanesinde kaynaklı kanca. Acı noktaları: ${used}${carrier ? ` · Rakip: ${carrier}` : ''}${noEmail.length ? ` · ${noEmail.length} lead e-posta adresi olmadığı için atlandı` : ''}`);
+    // AI hatası varsa _composeMany uyarıyı göstermiştir; başarı iletisi onu ekrandan silmesin.
+    if (!stats.errors.length) this.toast(`${n} mail üretildi${stats.ai ? ` (${stats.ai} tanesi Claude ile)` : ' (şablon)'}, ${hooked} tanesinde kaynaklı kanca. Acı noktaları: ${used}${carrier ? ` · Rakip: ${carrier}` : ''}${noEmail.length ? ` · ${noEmail.length} lead e-posta adresi olmadığı için atlandı` : ''}`);
     this.updateStep(4, 'done');
     this.refreshAll();
   },
@@ -2504,7 +2505,7 @@ const app = {
     this.selectedEmailIds = new Set();
     const plan = targets.map((l, i) => ({ id: l.id, pain: pickPain(l, pains, i), variant: (l.regen_count || 0) + 1, regen: true }));
     const stats = await this._composeMany(plan, carrier, 'Yeniden üretiliyor');
-    if (stats) this.toast(`${stats.ai + stats.template} e-posta yeniden üretildi`);
+    if (stats && !stats.errors.length) this.toast(`${stats.ai + stats.template} e-posta yeniden üretildi`);
   },
 
   async regenerateLead(id) {
@@ -4470,7 +4471,7 @@ ${me}`.trim());
       ['win', 'Toplantı → müşteri (%)', 5, 100, 5, v => `%${v.toLocaleString(LOCALE)}`],
       ...(c.mode === 'volume' ? [['volume', 'Müşteri başı aylık gönderi', 50, 5000, 50, v => v.toLocaleString(LOCALE)]] : []),
       ['value', c.valueLabel, c.valueMin, c.valueMax, c.valueStep, v => v.toLocaleString(LOCALE)],
-      ['minutes', 'Lead başı manuel hazırlık (dk) — varsayım', 5, 60, 5, v => `${v} dk`]
+      ['minutes', 'Lead başı manuel hazırlık (dk) — varsayım', 5, 60, 5, v => `${v} dakika`]
     ];
     if (force || !box.dataset.ready || box.dataset.profile !== activeProfile().id) {
       box.innerHTML = fields.map(([k, label, min, max, step]) => `

@@ -269,3 +269,29 @@ describe('uçtan uca: Apollo dışı leadlerde kanca', () => {
     assert.ok(!/Kanca/.test(forCompany('Sessiz A.Ş.')));
   });
 });
+
+describe('Claude çalışmazsa şablona düşüş kullanıcıdan gizlenmez', () => {
+  let s, c, ui;
+  before(async () => {
+    s = await startServer({ auth: true, env: { ANTHROPIC_API_KEY: 'sahte-anahtar' } });
+    c = await signedIn(s, SENDER, PROFILE);
+    ui = await openUi(s, c);
+    ui.app._addCampaign('Kredisiz kampanya', { sector: 'tekstil', target_titles: 'Operasyon Müdürü' });
+    ui.app.generateSampleLeads();
+    ui.app.runDomainCheck();
+  });
+  after(() => s.stop());
+
+  it('uyarı son ileti olarak kalır, "üretildi" iletisi onun üzerine yazılmaz', async () => {
+    // Gerçek kurulumda görülen durum: kredi bitince API her çağrıyı 400 ile reddeder.
+    for (let i = 0; i < 40; i++) await s.world('push', 'ai.next', { status: 400, type: 'invalid_request_error', error: 'Your credit balance is too low' });
+    ui.toasts.length = 0;
+    await ui.app.generateEmails();
+    const made = ui.store.getLeads().filter((l) => l.ai_email_content);
+    assert.ok(made.length > 0 && made.every((l) => l.email_engine === 'template'));
+    const last = ui.toasts[ui.toasts.length - 1];
+    assert.equal(last.type, 'error');
+    assert.match(last.msg, /AI hatası nedeniyle şablonla üretildi; metinleri göndermeden önce gözden geçirin/);
+    assert.match(last.msg, /credit balance is too low/);
+  });
+});

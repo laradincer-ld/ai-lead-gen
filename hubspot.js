@@ -32,6 +32,18 @@ async function hs(method, path, body) {
 const assoc = (id, typeId) => ({ to: { id: String(id) }, types: [{ associationCategory: 'HUBSPOT_DEFINED', associationTypeId: typeId }] });
 const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== ''));
 
+// HubSpot'un araması yeni kaydı birkaç saniye sonra görür: aynı firma art arda iki kez gelirse ikinci arama boş
+// döner ve firma iki kez açılır (gerçek hesapta görüldü). Bu sürecin az önce açtığı firmalar kısa süre bellekte tutulur.
+const RECENT_MS = 10 * 60 * 1000;
+const recentCompanies = new Map();
+const companyKey = ({ name, domain }) => String(domain || name || '').trim().toLowerCase();
+function recentCompany(key) {
+  const hit = recentCompanies.get(key);
+  if (hit && Date.now() - hit.at < RECENT_MS) return hit.id;
+  recentCompanies.delete(key);
+  return null;
+}
+
 async function upsertCompany({ name, domain }) {
   if (domain) {
     const found = await hs('POST', '/crm/v3/objects/companies/search', {
@@ -40,7 +52,12 @@ async function upsertCompany({ name, domain }) {
     if (found && found.results && found.results[0]) return found.results[0].id;
   }
   if (!name && !domain) return null;
+  const key = companyKey({ name, domain });
+  const recent = recentCompany(key);
+  if (recent) return recent;
   const created = await hs('POST', '/crm/v3/objects/companies', { properties: clean({ name, domain }) });
+  if (recentCompanies.size > 500) recentCompanies.clear();
+  recentCompanies.set(key, { id: created.id, at: Date.now() });
   return created.id;
 }
 
@@ -67,14 +84,34 @@ async function addNote(body, at, contactId, companyId) {
   return note.id;
 }
 
+// Fırsatın açılacağı aşama: HUBSPOT_DEAL_STAGE yazılmışsa o. Yazılmamışsa önce HubSpot'un standart ilk aşaması
+// denenir; satış hattı özelleştirilmiş hesapta o aşama yoktur (gerçek hesapta 400 döndü), o zaman hattın ilk açık
+// aşaması aşama listesinden okunur ve sonraki fırsatlar için hatırlanır. Elle yazılan aşama yanlışsa hata olduğu gibi döner.
+let resolvedStage = null;
+async function firstOpenStage(pipelineId) {
+  const pipes = await dealPipelines();
+  const pipe = pipes.find((p) => p.id === pipelineId) || pipes[0];
+  const open = pipe ? pipe.stages.filter((s) => !s.closed).sort((a, b) => a.order - b.order)[0] : null;
+  return open ? open.id : null;
+}
+
 async function createDeal(name, contactId, companyId) {
   const associations = [assoc(contactId, ASSOC.dealToContact)];
   if (companyId) associations.push(assoc(companyId, ASSOC.dealToCompany));
-  const deal = await hs('POST', '/crm/v3/objects/deals', {
-    properties: { dealname: name, pipeline: process.env.HUBSPOT_PIPELINE || 'default', dealstage: process.env.HUBSPOT_DEAL_STAGE || 'appointmentscheduled' },
-    associations
-  });
-  return deal.id;
+  const pipeline = process.env.HUBSPOT_PIPELINE || 'default';
+  const fixed = process.env.HUBSPOT_DEAL_STAGE;
+  const post = (dealstage) => hs('POST', '/crm/v3/objects/deals', { properties: { dealname: name, pipeline, dealstage }, associations });
+  if (fixed) return (await post(fixed)).id;
+  try {
+    return (await post(resolvedStage || 'appointmentscheduled')).id;
+  } catch (e) {
+    if (resolvedStage || e.status !== 400 || !/stage/i.test(String(e.message))) throw e;
+    const stage = await firstOpenStage(pipeline);
+    if (!stage) throw e;
+    const deal = await post(stage);
+    resolvedStage = stage;
+    return deal.id;
+  }
 }
 
 // Yaşam döngüsü "customer" olan firmalar (çakışma kontrolündeki mevcut müşteri listesi için). En fazla `max` kayıt.

@@ -297,7 +297,8 @@ function hubspotApi(url, init) {
   // Tek filtreli arama (domain ya da lifecyclestage) ve "after" ile sayfalama.
   if (path === '/crm/v3/objects/companies/search') {
     const f = body.filterGroups[0].filters[0];
-    const hits = hs.companies.filter((c) => c.properties[f.propertyName] === f.value);
+    // searchLag: gerçek HubSpot gibi, yeni açılan kayıt aramada hemen görünmez.
+    const hits = hs.searchLag ? [] : hs.companies.filter((c) => c.properties[f.propertyName] === f.value);
     const start = Number(body.after) || 0, limit = body.limit || 10;
     const next = start + limit < hits.length ? { paging: { next: { after: String(start + limit) } } } : {};
     return json({ results: hits.slice(start, start + limit), ...next });
@@ -305,7 +306,13 @@ function hubspotApi(url, init) {
   if (path === '/crm/v3/objects/companies' && method === 'POST') return create(hs.companies);
   if (path === '/crm/v3/objects/contacts' && method === 'POST') return create(hs.contacts);
   if (path === '/crm/v3/objects/notes' && method === 'POST') return create(hs.notes);
-  if (path === '/crm/v3/objects/deals' && method === 'POST') return create(hs.deals);
+  if (path === '/crm/v3/objects/deals' && method === 'POST') {
+    // Gerçek HubSpot, hatta olmayan aşamayı bu iletiyle reddeder.
+    const pipe = hs.pipelines.find((p) => p.id === body.properties.pipeline) || hs.pipelines[0];
+    const ids = pipe.stages.map((x) => String(x.id));
+    if (!ids.includes(String(body.properties.dealstage))) return json({ message: `Property values were not valid: [{"isValid":false,"message":"${body.properties.dealstage} is not a valid pipeline stage ID. Valid options are: pipelineId=${pipe.id} : [${ids.join(', ')}]"}]` }, 400);
+    return create(hs.deals);
+  }
   if ((match = path.match(/^\/crm\/v3\/objects\/contacts\/([^/]+)$/))) {
     const key = decodeURIComponent(match[1]);
     const c = hs.contacts.find((x) => (url.searchParams.get('idProperty') === 'email' ? x.properties.email === key : x.id === key));

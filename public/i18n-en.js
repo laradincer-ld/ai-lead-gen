@@ -1371,7 +1371,9 @@
   "Sunucuya ulaşılamadı ya da işlem zaman aşımına uğradı": "The server could not be reached or the operation timed out",
   "Vazgeç": "Cancel",
   "Web sitesinden öner": "Suggest from website",
-  "Web sitesinden öneri": "Suggestions from the website"
+  "Web sitesinden öneri": "Suggestions from the website",
+  "Temsilci satırı \"{0}\" ayrıştırılamadı: ad, e-posta ve bölgeyi virgülle ayırın (ör. \"Ayşe Demir, ayse@acme.com.tr, İstanbul\")": "Sales rep line \"{0}\" could not be parsed: separate name, email and region with commas (e.g. \"Jane Doe, jane@acme.com, London\")",
+  "Temsilci satırı \"{0}\": e-posta adresi geçersiz": "Sales rep line \"{0}\": the email address is invalid"
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = D; else root.I18N_EN = D;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1048,6 +1048,13 @@ const app = {
     co.followup_days = parseFollowupDays(co.followup_days).join(', ');
     const badNotify = co.notify_email.split(/[,;\s]+/).filter(Boolean).find(e => !EMAIL_OK.test(e));
     if (badNotify) return this.toast(`Bildirim e-postası geçersiz: "${badNotify}"`, 'error');
+    // Temsilci satırı "Ad Soyad, e-posta, bölge" biçimindedir. Virgülsüz yazılan satırın tamamı ad sayılır ve e-posta
+    // boş kalır; devir ve iç bildirim o zaman sessizce çalışmaz, o yüzden kaydetmeden önce yakalanır.
+    for (const line of co.reps.split('\n').map(s => s.trim()).filter(Boolean)) {
+      const [name, email = ''] = line.split(',').map(s => s.trim());
+      if (name.includes('@') || line.split(',').slice(2).some(x => x.includes('@'))) return this.toast(`Temsilci satırı "${line.slice(0, 60)}" ayrıştırılamadı: ad, e-posta ve bölgeyi virgülle ayırın (ör. "Ayşe Demir, ayse@acme.com.tr, İstanbul")`, 'error');
+      if (email && !EMAIL_OK.test(email)) return this.toast(`Temsilci satırı "${line.slice(0, 60)}": e-posta adresi geçersiz`, 'error');
+    }
     if (!['region', 'sector', 'balanced'].includes(co.rep_rule)) co.rep_rule = 'region';
     const missing = [['name', 'Şirket adı'], ['offering', 'Ne sunuyorsunuz'], ['sender_name', 'Gönderen adı']].filter(([f]) => !co[f]).map(([, l]) => l);
     if (missing.length) return this.toast(`Zorunlu alanlar: ${missing.join(', ')}`, 'error');

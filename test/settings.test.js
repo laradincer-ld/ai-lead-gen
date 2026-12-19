@@ -87,6 +87,33 @@ describe('ret metni kendiliğinden seçilir', () => {
   });
 });
 
+describe('temsilci listesi', () => {
+  // Gerçek kurulumda görüldü: "Ad Soyad adres bölge" virgülsüz yazılınca satırın tamamı ad sayıldı, e-posta boş kaldı
+  // ve devir ile iç bildirim sessizce çalışmaz hâle geldi.
+  it('virgülsüz ya da geçersiz adresli temsilci satırı kaydedilmez', async () => {
+    const s = await startServer({ auth: true });
+    try {
+      const c = await signedIn(s, SENDER, PROFILE);
+      const ui = await openUi(s, c);
+      const save = (reps) => {
+        for (const f of ['name', 'offering', 'sender_name', 'address']) ui.element(`co-${f}`).value = PROFILE[f];
+        ui.element('co-followup_days').value = '3, 7';
+        ui.element('co-rep_rule').value = 'region';
+        ui.element('co-reps').value = reps;
+        ui.toasts.length = 0;
+        ui.app.saveCompany();
+        return ui.toasts.filter((t) => t.type === 'error').map((t) => t.msg);
+      };
+      assert.match(save('Ayşe Demir ayse@acme.example İstanbul')[0], /Temsilci satırı.*Ayşe Demir.*virgül/);
+      assert.match(save('Ayşe Demir, ayse@acme, İstanbul')[0], /Temsilci satırı.*e-posta/);
+      assert.match(save('Ayşe Demir, İstanbul, ayse@acme.example')[0], /Temsilci satırı/);
+      assert.equal(ui.store.getCompany().reps || '', PROFILE.reps || '', 'hatalı liste profile yazılmaz');
+      assert.deepEqual(save('Ayşe Demir, ayse@acme.example, İstanbul\nCan Öz, , Ankara\nDeniz Ak'), []);
+      assert.equal(ui.store.getSalesReps().length, 3, 'e-postasız temsilci (yalnızca ad) hâlâ kabul edilir');
+    } finally { await s.stop(); }
+  });
+});
+
 describe('takip günleri ayarı', () => {
   let s, c, ui;
   before(async () => {

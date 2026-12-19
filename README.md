@@ -101,7 +101,7 @@ A file-by-file map and the rules that must not be loosened are in [CLAUDE.md](CL
 
 Interface text stays Turkish in the source. When the language is English, `public/i18n.js` translates what reaches the screen from a dictionary keyed by the Turkish string (`public/i18n-en.js`); a test fails if a new string has no translation. The English demo also loads English sample data.
 
-The language of the emails is a separate setting in the company profile (Turkish or English). With English selected, Claude is asked to write in English, the footer and opt-out line, reply drafts and the unsubscribe page are English, and the rule-based reply classifier recognises English phrases as well. The instructions to the model stay in one language so that the rules cannot drift apart; only the output language changes. English emails have been tested with fake services only, not yet with the real Claude API or real Gmail.
+The language of the emails is a separate setting in the company profile (Turkish or English). With English selected, Claude is asked to write in English, the footer and opt-out line, reply drafts and the unsubscribe page are English, and the rule-based reply classifier recognises English phrases as well. The instructions to the model stay in one language so that the rules cannot drift apart; only the output language changes. English generation was run once against the real Claude API (three emails with follow-ups and five reply classifications on made-up companies): everything came back in English and only the profile's facts were used. It has not been sent through real Gmail yet.
 
 ## What is real and what is not
 

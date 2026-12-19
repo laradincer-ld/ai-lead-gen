@@ -61,7 +61,7 @@ These are single runs, not benchmarks. The second agent run was better than the 
 
 1. Send one small real campaign and measure positive-reply rate per hook type.
 2. Run the same goal with and without campaign memory side by side, to measure what memory actually adds.
-3. Verify English email generation against the real Claude API and Gmail. It is implemented (output language, opt-out check, unsubscribe page, classifier phrases) but so far tested only with fake services.
+3. Send English emails through real Gmail. Generation was checked once against the real Claude API (three emails, five replies, all English, no invented facts; one user-written hook was slightly embellished), but sending, the unsubscribe link and reply reading in English have only run against fake services.
 4. Move the remaining rules to the server and make the data model multi-tenant.
 
 ## How I worked

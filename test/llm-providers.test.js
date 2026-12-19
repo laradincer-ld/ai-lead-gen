@@ -83,6 +83,15 @@ describe('Vertex AI üzerinde Claude', () => {
     assert.deepEqual([search.via, search.tools[0].type, search.fallbacks], ['vertex_claude', 'web_search_20250305', null]);
   });
 
+  it('projede Claude kotası yoksa hız sınırı değil kota hatası olarak anlatılır', async () => {
+    const quota = { status: 429, type: 'rate_limit_error', error: 'Quota exceeded for aiplatform.googleapis.com/global_online_prediction_requests_per_base_model with base model: anthropic-claude-opus.' };
+    for (let i = 0; i < 4; i++) await s.world('push', 'ai.next', quota); // SDK yeniden denemelerini de karşılar
+    const r = await c.post('/api/emails/generate', { lead: LEAD });
+    await s.world('set', 'ai.next', []);
+    assert.equal(r.status, 429);
+    assert.match(r.data.error, /kota yok ya da doldu/);
+  });
+
   it('Google kimliği geçersizse anlaşılır bir hata döner', async () => {
     const t = await startServer({ env: { LLM_PROVIDER: 'vertex_claude', GOOGLE_CLOUD_PROJECT: 'p', GOOGLE_ACCESS_TOKEN: 'yanlis' } });
     try {

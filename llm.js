@@ -500,6 +500,10 @@ function describeError(e) {
   if (e instanceof Anthropic.AuthenticationError) return { status: 400, error: google ? 'Google Cloud kimliği geçersiz ya da süresi dolmuş' : 'ANTHROPIC_API_KEY geçersiz' };
   if (e instanceof Anthropic.PermissionDeniedError) return { status: 400, error: google ? 'Google Cloud kimliğinin bu projede Claude modeline erişimi yok (model Vertex AI\'da etkinleştirilmiş mi?)' : 'Bu API anahtarının modele erişimi yok' };
   if (e instanceof Anthropic.NotFoundError && google) return { status: 400, error: `Claude modeli bu projede ya da bölgede bulunamadı (ANTHROPIC_MODEL, GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_LOCATION): ${e.message}` };
+  // Vertex AI'da yeni bir projede Claude için kota sıfır gelir; hata hız sınırı gibi görünür ama beklemekle geçmez.
+  if (e instanceof Anthropic.RateLimitError && google && /quota/i.test(String(e.message))) {
+    return { status: 429, error: 'Vertex AI\'da bu Claude modeli için kota yok ya da doldu. Google Cloud konsolunda modeli Model Garden\'dan etkinleştirin ve kota isteyin (Kotalar sayfası).' };
+  }
   if (e instanceof Anthropic.RateLimitError) return { status: 429, error: 'Claude API hız sınırına ulaşıldı, biraz sonra tekrar deneyin' };
   if (e instanceof Anthropic.BadRequestError) return { status: 400, error: `Claude API isteği reddetti: ${e.message}` };
   if (e instanceof Anthropic.APIError) return { status: 502, error: `Claude API hatası (${e.status || 'bağlantı'}): ${e.message}` };

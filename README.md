@@ -15,6 +15,15 @@ The product was built for the Turkish market, so Turkish is the source language 
 
 Background, design decisions and what I would do differently: [docs/case-study.md](docs/case-study.md).
 
+| | |
+| --- | --- |
+| ![Weekly summary and campaign funnel](docs/img/weekly-summary.jpg) | ![Reply rate by hook](docs/img/what-works.jpg) |
+| Weekly summary against a quarterly goal, and the campaign funnel | "What works?": reply rate by hook, sector or title |
+| ![Campaign agent steps](docs/img/campaign-agent.jpg) | ![ICP suggestions learned from replies](docs/img/learn-from-replies.jpg) |
+| The campaign agent's steps, with its budget | ICP suggestions learned from replies |
+
+The screenshots are from the public demo: the company and people are made up, and sends and replies are simulated.
+
 ## What it does
 
 ```

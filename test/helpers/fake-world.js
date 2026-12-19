@@ -15,7 +15,11 @@ const state = {
   apollo: { people: [], matches: {}, calls: [], fail: null },
   lusha: { calls: [], responses: {}, fail: null },
   hunter: { calls: [], finder: {}, verifier: {}, domains: {}, companies: {}, fail: null },
-  hubspot: { calls: [], companies: [], contacts: [], notes: [], deals: [], fail: null, seq: 100 }
+  hubspot: { calls: [], companies: [], contacts: [], notes: [], deals: [], fail: null, seq: 100,
+    pipelines: [{ id: 'default', label: 'Sales Pipeline', stages: [
+      ['appointmentscheduled', 'Appointment Scheduled', '0.2'], ['qualifiedtobuy', 'Qualified To Buy', '0.4'], ['presentationscheduled', 'Presentation Scheduled', '0.6'],
+      ['contractsent', 'Contract Sent', '0.9'], ['closedwon', 'Closed Won', '1.0'], ['closedlost', 'Closed Lost', '0.0']
+    ].map(([id, label, probability], i) => ({ id, label, displayOrder: i, metadata: { isClosed: String(i > 3), probability } })) }] }
 };
 
 // ── Google OAuth ──
@@ -282,6 +286,14 @@ function hubspotApi(url, init) {
   if (hs.fail) return json({ message: 'hata' }, hs.fail.status || 500);
   const create = (list) => { const o = { id: String(++hs.seq), properties: body.properties, associations: body.associations || [] }; list.push(o); return json(o, 201); };
   let match;
+  if (path === '/crm/v3/objects/deals/search') {
+    const key = (d) => String((d.properties || {}).hs_lastmodifieddate || '');
+    const hits = [...hs.deals].sort((a, b) => key(b).localeCompare(key(a)));
+    const start = Number(body.after) || 0, limit = body.limit || 10;
+    const next = start + limit < hits.length ? { paging: { next: { after: String(start + limit) } } } : {};
+    return json({ total: hits.length, results: hits.slice(start, start + limit), ...next });
+  }
+  if (path === '/crm/v3/pipelines/deals' && method === 'GET') return json({ results: hs.pipelines });
   // Tek filtreli arama (domain ya da lifecyclestage) ve "after" ile sayfalama.
   if (path === '/crm/v3/objects/companies/search') {
     const f = body.filterGroups[0].filters[0];

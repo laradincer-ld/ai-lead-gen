@@ -932,7 +932,7 @@ const app = {
   },
 
   // ── Şirket Profili ──
-  _companyFields: ['name', 'website', 'offering', 'description', 'value_props', 'proof_points', 'cta', 'tone', 'language', 'sender_name', 'sender_title', 'sending_domain', 'reps', 'rep_rule', 'followup_days', 'notify_email', 'unsubscribe_label', 'accent',
+  _companyFields: ['name', 'website', 'offering', 'description', 'value_props', 'proof_points', 'cta', 'tone', 'language', 'sender_name', 'sender_title', 'sending_domain', 'reps', 'rep_rule', 'followup_days', 'notify_email', 'goal_target', 'goal_metric', 'meeting_stage', 'weekly_digest', 'unsubscribe_label', 'accent',
     'legal_name', 'registry_no', 'address', 'phone', 'optout_text'],
 
   // ── Web sitesinden profil önerisi ──
@@ -1070,6 +1070,8 @@ const app = {
     }
     if (parseFollowupDays(co.followup_days) === null) return this.toast('Takip günleri en fazla iki sayı olmalı, artan sırada ve 1–60 arasında (ör. "3, 7")', 'error');
     co.followup_days = parseFollowupDays(co.followup_days).join(', ');
+    if (String(co.goal_target || '').trim() && !/^[1-9]\d{0,4}$/.test(String(co.goal_target).trim())) return this.toast('Çeyrek hedefi pozitif bir tam sayı olmalı (ör. 20)', 'error');
+    co.goal_target = String(co.goal_target || '').trim();
     const badNotify = co.notify_email.split(/[,;\s]+/).filter(Boolean).find(e => !EMAIL_OK.test(e));
     if (badNotify) return this.toast(`Bildirim e-postası geçersiz: "${badNotify}"`, 'error');
     // Temsilci satırı "Ad Soyad, e-posta, bölge" biçimindedir. Virgülsüz yazılan satırın tamamı ad sayılır ve e-posta
@@ -4091,6 +4093,80 @@ ${me}`.trim());
     this.toast('Seçilen öneriler forma yazıldı. Kalıcı olması için ICP\'yi kaydedin', 'info');
   },
 
+  // ── Haftalık özet (Dashboard kartı) ──
+  // Hedefe göre gidişat, haftanın sayıları ve öneriler. Sayılar Rules.weeklyDigest'ten gelir (sunucudaki mail ile aynı
+  // işlev); CRM özeti yalnızca sunucudan gelir. Demoda "bugün" örnek verideki son hareketin tarihidir, yoksa örnek
+  // veri eskidikçe kart boşalırdı.
+  async renderDigest() {
+    const box = document.getElementById('digest-body');
+    if (!box) return;
+    const leads = store.getLeads();
+    const last = Math.max(0, ...leads.flatMap(l => [l.sent_at, l.reply && l.reply.received_at]).map(v => Rules.parseWhen(v)).filter(n => n !== null));
+    const draw = d => { this._digest = d; box.innerHTML = this._digestHtml(d); };
+    draw(Rules.weeklyDigest({ leads, company: activeProfile().company, icp: store.getICP(), crm: null, now: store.demo && last ? last : Date.now() }));
+    const live = store.serverMode && !store.demo;
+    const btn = document.getElementById('digest-send-btn');
+    if (btn) btn.classList.toggle('hidden', !live);
+    if (!live) return;
+    try {
+      const r = await fetch(`/api/digest?profile_id=${encodeURIComponent(store.profileId)}`);
+      if (r.ok) draw(await r.json());
+    } catch { /* yerel hesap ekranda kalır */ }
+  },
+
+  _digestHtml(d) {
+    const q = d.quarter, g = d.goal, c = d.crm;
+    const muted = 'style="margin:6px 0;color:var(--text-secondary)"';
+    const METRIC = { positive: 'Olumlu yanıt', meeting: 'Toplantı' };
+    const STATUS = g && {
+      reached: 'Hedefe ulaşıldı.',
+      on_track: `Bu hızla çeyrek sonunda yaklaşık ${g.projected}: hedef tutuyor.`,
+      behind: `Bu hızla çeyrek sonunda yaklaşık ${g.projected}: hedefin gerisinde.`,
+      early: 'Çeyrek yeni başladı; tahmin için erken.',
+      unknown: 'Toplantı sayısı CRM\'den okunur: HubSpot bağlı değil ya da toplantı aşaması bulunamadı.'
+    }[g.status];
+    const bar = g && g.actual !== null ? `<div style="height:8px;border-radius:4px;background:var(--border);margin:6px 0;overflow:hidden"><div style="height:100%;width:${Math.min(100, g.pct)}%;background:${g.status === 'behind' ? '#d97706' : '#059669'}"></div></div>` : '';
+    const goal = g
+      ? `<p style="margin:8px 0 0"><strong><span>${METRIC[g.metric]}</span>: ${g.actual === null ? '-' : g.actual} / ${g.target}</strong></p>${bar}<p ${muted}>${STATUS}</p>`
+      : `<p ${muted}>Çeyrek hedefi tanımlı değil; Şirket Profili'nden ekleyebilirsiniz.</p>`;
+    const num = n => Math.round(n).toLocaleString(LOCALE);
+    let crm = '';
+    if (c && c.status === 'ok') {
+      const open = `Açık fırsat: ${c.open.count} (toplam ${num(c.open.amount)})`;
+      const stale = `${c.stale.days} gündür hareketsiz fırsat: ${c.stale.count}`;
+      const closed = `Son 7 günde kazanılan: ${c.won_week.count}, kaybedilen: ${c.lost_week.count}`;
+      const cut = `Yalnızca en son değişen ${c.total} fırsat okundu.`;
+      crm = `<p style="margin:12px 0 4px"><strong>CRM (HubSpot)</strong></p>
+        <p style="margin:4px 0">${open}</p>
+        ${c.stages.length ? `<p ${muted} data-no-i18n>${c.stages.map(s => `${esc(s.label)} ${s.count}`).join(' · ')}</p>` : ''}
+        ${c.stale.count ? `<p style="margin:4px 0"><span>${stale}</span> <span data-no-i18n style="color:var(--text-secondary)">${c.stale.top.map(s => esc(s.name)).join(', ')}</span></p>` : ''}
+        <p style="margin:4px 0">${closed}</p>
+        ${c.truncated ? `<p ${muted}>${cut}</p>` : ''}`;
+    } else if (c && c.status === 'error') crm = `<p ${muted}><span>CRM okunamadı:</span> <span data-no-i18n>${esc(c.error)}</span></p>`;
+    else if (c && c.status === 'not_configured') crm = `<p ${muted}>CRM bağlı değil; fırsatlar özete girmiyor.</p>`;
+    const recs = d.recs.length ? `<p style="margin:12px 0 4px"><strong>Öneriler</strong></p><ul style="margin:0;padding-left:20px">${d.recs.map(r => `<li>${r.text}</li>`).join('')}</ul>` : '';
+    const head = `${q.year} yılı ${q.n}. çeyrek · çeyreğin %${q.elapsed_pct} kadarı geçti`;
+    const week = `Son 7 gün: ${d.week.sent} gönderim, ${d.week.replied} yanıt, ${d.week.positive} olumlu yanıt`;
+    const quarter = `Bu çeyrek: ${q.sent} gönderim, ${q.replied} yanıt, ${q.positive} olumlu yanıt`;
+    return `<p ${muted}>${head}</p>
+      ${goal}
+      <p style="margin:10px 0 4px">${week}</p>
+      <p style="margin:4px 0">${quarter}</p>
+      ${d.mode === 'sim' ? '<p class="notice-warn" style="margin:8px 0">Bu sayılar simülasyondur; gerçek gönderim sonucu değildir.</p>' : ''}
+      ${crm}${recs}`;
+  },
+
+  async sendDigestNow() {
+    const btn = document.getElementById('digest-send-btn');
+    btn.disabled = true;
+    try {
+      const r = await fetch('/api/digest/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || 'Sunucu hatası');
+      this.toast('Haftalık özet bildirim adresine gönderildi', 'success');
+    } catch (e) { this.toast(`Özet gönderilemedi: ${e.message}`, 'error'); } finally { btn.disabled = false; }
+  },
+
   // ── Rehberli tur ──
   tourActive() { return Number.isInteger(this._tour); },
   startTour() { this._tour = 0; this._renderTour(); },
@@ -4221,6 +4297,7 @@ ${me}`.trim());
 
   loadDashboard() {
     this.renderInsights();
+    this.renderDigest();
     const leads = this.getFilteredLeads();
     const m = this.sendMetrics(leads);
     const f = v => (v == null ? '-' : `%${v.toLocaleString(LOCALE)}`);

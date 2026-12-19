@@ -2,7 +2,7 @@
 
 An outbound sales workspace for a small B2B team: define who you sell to, find the companies and people, write a personal first email and two follow-ups with Claude, approve every message yourself, send from a pool of Gmail mailboxes, and route the replies to the right sales rep.
 
-It is a working application, not a prototype of one screen: about 410 automated tests, a deployment on Cloud Run with PostgreSQL, and a public read-only demo.
+It is a working application, not a prototype of one screen: about 425 automated tests, a deployment on Cloud Run with PostgreSQL, and a public read-only demo.
 
 **Try it (no sign-in, sample data, nothing is sent):**
 
@@ -35,6 +35,7 @@ Company profile → ICP → find leads → overlap check → AI email + 2 follow
 | Campaign agent | You write the goal in one sentence. Claude researches companies, changes its approach when results are weak, looks up decision makers and returns a list with its reasoning. It cannot send or save anything. |
 | Dashboard | A campaign funnel (lead → email ready → approved → sent → delivered → reply → positive reply → handed off) with the conversion at each step, and a "what works" table that breaks reply rate down by hook, sector, title, email engine or sending mailbox. Rows with fewer than five delivered emails are flagged as a small sample. |
 | Learning from replies | The ICP page can turn send results into ICP suggestions: which sectors and titles outside the ICP reply positively, and which ones inside it never do. The numbers are computed in code; with real sends Claude adds a reading of the table, and the server re-checks every suggestion it makes against the table. Suggestions only fill the form; the ICP changes when you save it. |
+| Weekly summary | A Dashboard card and an optional Monday email: progress against a quarterly goal (positive replies, or meetings read from the CRM) with an end-of-quarter projection, the week's sends and replies, open deals in HubSpot (count, value, stages, deals idle for 14 days, won and lost this week) and rule-based suggestions such as "at this pace you end at 5 of 10; consider a new campaign". All numbers are computed in code; the CRM is only read. |
 | Prospect pool | A separate scoring module (`potential/`) that learns from order history and ranks new businesses 0–100 with an explanation. Runs on synthetic data only, and says so on screen. |
 
 ## Guardrails
@@ -89,7 +90,7 @@ npm run demo:en
 npm test
 ```
 
-About 410 tests in roughly ten seconds. A fake layer loaded into the server process imitates Google OAuth, Gmail, Claude, Apollo, Lusha, Hunter and HubSpot in memory; any unknown outbound address fails the test, so the suite cannot reach a real service or spend credits. The browser script runs in Node against a fake DOM, which is how the business rules and the end-to-end flow are covered without a browser.
+About 425 tests in roughly ten seconds. A fake layer loaded into the server process imitates Google OAuth, Gmail, Claude, Apollo, Lusha, Hunter and HubSpot in memory; any unknown outbound address fails the test, so the suite cannot reach a real service or spend credits. The browser script runs in Node against a fake DOM, which is how the business rules and the end-to-end flow are covered without a browser.
 
 ## How it is built
 

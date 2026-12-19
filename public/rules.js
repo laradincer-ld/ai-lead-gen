@@ -255,6 +255,60 @@ function applyIcpSuggestions(icp, suggestions) {
   return out;
 }
 
+// ── Haftalık özet ──
+// Çeyrek hedefine göre gidişat, son 7 günün ve çeyreğin sayıları, CRM özeti (sunucu verir) ve kural tabanlı öneriler.
+// Sayıların hepsi burada hesaplanır; Dashboard kartı ve haftalık özet maili aynı işlevi kullanır.
+const DIGEST_STALE_DAYS = 14;
+function quarterOf(now) {
+  const d = new Date(now || Date.now()), n = Math.floor(d.getUTCMonth() / 3);
+  const start = new Date(Date.UTC(d.getUTCFullYear(), n * 3, 1)), end = new Date(Date.UTC(d.getUTCFullYear(), n * 3 + 3, 1));
+  return { year: d.getUTCFullYear(), n: n + 1, start: start.toISOString(), end: end.toISOString(), elapsed: Math.min(1, Math.max(0, (d - start) / (end - start))) };
+}
+// Lead kaydındaki tarihler iki biçimde durur: Gmail'den gelenler ISO, tarayıcının yazdıkları yerel biçimde
+// ("19.12.2026 18:28:13" ya da "19/12/2026, 18:28:13"; ikisi de gün-ay-yıl, Türkiye saati). İkisini de okur.
+function parseWhen(v) {
+  const s = String(v || '').trim();
+  const m = s.match(/^(\d{1,2})[./](\d{1,2})[./](\d{4})(?:,?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+  const n = m ? Date.UTC(+m[3], +m[2] - 1, +m[1], (+m[4] || 0) - 3, +m[5] || 0, +m[6] || 0) : Date.parse(s);
+  return Number.isFinite(n) ? n : null;
+}
+function weeklyDigest({ leads, company, icp, crm, now } = {}) {
+  const all = leads || [], co = company || {};
+  const at = new Date(now || Date.now()).getTime();
+  const q = quarterOf(at);
+  const { mode, pool, isReply, isPositive } = sendPool(all);
+  const since = (list, when, from) => list.filter(l => { const n = parseWhen(when(l)); return n !== null && n >= from && n <= at; }).length;
+  const sentAt = l => l.sent_at, replyAt = l => (l.reply && l.reply.received_at) || '';
+  const replied = pool.filter(isReply), positive = pool.filter(isPositive);
+  const counts = from => ({ sent: since(pool, sentAt, from), replied: since(replied, replyAt, from), positive: since(positive, replyAt, from) });
+  const week = counts(at - 7 * 86400000);
+  const quarter = { year: q.year, n: q.n, elapsed_pct: Math.round(q.elapsed * 100), ...counts(Date.parse(q.start)) };
+  const waiting = all.filter(l => l.ai_email_content && !l.human_approved && !['sent', 'opened', 'replied', 'bounced'].includes(l.status)).length;
+  const handoffs = pool.filter(l => l.handoff).length;
+  const crmOk = Boolean(crm && crm.status === 'ok');
+
+  const target = Math.floor(Number(co.goal_target)) || 0;
+  let goal = null;
+  if (target > 0) {
+    const metric = co.goal_metric === 'meeting' ? 'meeting' : 'positive';
+    const actual = metric === 'positive' ? quarter.positive : crmOk && crm.meetings_quarter != null ? crm.meetings_quarter : null;
+    const projected = actual !== null && q.elapsed >= 0.1 ? Math.round(actual / q.elapsed) : null;
+    const status = actual === null ? 'unknown' : actual >= target ? 'reached' : projected === null ? 'early' : projected >= target ? 'on_track' : 'behind';
+    goal = { metric, target, actual, pct: actual === null ? null : Math.round((actual / target) * 100), projected, status };
+  }
+
+  const recs = [];
+  if (goal && goal.status === 'behind') recs.push({ code: 'behind', text: `Bu hızla çeyrek sonunda yaklaşık ${goal.projected} olur, hedef ${goal.target}. Yeni bir kampanya ya da daha geniş bir ICP düşünün.` });
+  if (goal && goal.status === 'reached') recs.push({ code: 'reached', text: 'Çeyrek hedefine ulaşıldı.' });
+  if (waiting) recs.push({ code: 'waiting', text: `${waiting} mail onay bekliyor.` });
+  if (pool.length && !week.sent) recs.push({ code: 'no_sends', text: 'Son 7 günde hiç mail gönderilmedi.' });
+  if (crmOk && crm.stale.count) recs.push({ code: 'stale', text: `${crm.stale.count} açık fırsat ${crm.stale.days} gündür hareketsiz.` });
+  const learn = icpSuggestions(replyOutcomes(all, icp || {})).length;
+  if (learn) recs.push({ code: 'icp', text: `Yanıtlardan ICP için ${learn} öneri çıkıyor (ICP sayfası, "Yanıtlardan öğren").` });
+  return { mode, at: new Date(at).toISOString(), quarter, week, waiting, handoffs, goal, crm: crm || null, recs };
+}
+
 return { fold, SECTOR_SYN, REPLY_RULES, REPLY_META, classifyReply, repsFromText, ANADOLU_AREAS, AVRUPA_AREAS, assignRepFor, applyReply,
-  sendPool, LEARN_MIN_SAMPLE, replyOutcomes, checkIcpSuggestion, icpSuggestions, applyIcpSuggestions };
+  sendPool, LEARN_MIN_SAMPLE, replyOutcomes, checkIcpSuggestion, icpSuggestions, applyIcpSuggestions,
+  DIGEST_STALE_DAYS, quarterOf, parseWhen, weeklyDigest };
 });

@@ -24,6 +24,8 @@ Three parts are worth describing in more detail.
 
 **Learning from replies.** The agent already learned from which companies the user accepted. A second loop learns from who replied: send results are tabulated by sector and title against the ICP, and the app suggests adding groups that reply positively from outside the ICP and dropping groups inside it that never do. The counting is done in code. Claude only reads the table and argues for a suggestion, each suggestion has to name a row, and the server throws away any that the numbers do not support. It is wired and tested with a fake model; it has not run against the real API, and there are not yet enough real sends for it to say anything.
 
+**A weekly summary.** Everything above happens when someone opens the app. The weekly summary is the first thing the app says unprompted: once a week it mails progress against a quarterly goal, the week's numbers, the open deals it reads from the CRM and a few rule-based suggestions, and the same summary sits on the Dashboard. There is no model in it; a projection that says "5 of 10 at this pace" is arithmetic, and it stays silent when there are only simulated numbers to report. It has run against fake CRM and mail services only.
+
 **The prospect pool.** A separate module that learns from order history which kinds of businesses buy, scores new ones from 0 to 100 and explains each score. It currently runs on synthetic data and is labelled that way everywhere it appears.
 
 ## Decisions that shaped it

@@ -208,6 +208,31 @@
                 <input type="text" id="co-notify_email" placeholder="satis@acme.com.tr">
                 <small class="hint">Gmail bağlıyken yeni bir yanıt geldiğinde bu adrese özet mail gider (uygulama kapalıyken de). Birden çok adres virgülle ayrılır; boşsa bildirim gönderilmez.</small>
               </div>
+              <div class="form-group">
+                <label for="co-goal_target">Çeyrek hedefi (sayı)</label>
+                <input type="text" id="co-goal_target" inputmode="numeric" placeholder="20">
+                <small class="hint">Dashboard'daki haftalık özet gidişatı bu hedefe göre gösterir. Boşsa hedef izlenmez.</small>
+              </div>
+              <div class="form-group">
+                <label for="co-goal_metric">Hedef neyle ölçülsün?</label>
+                <select id="co-goal_metric">
+                  <option value="positive">Olumlu yanıt sayısı</option>
+                  <option value="meeting">Toplantı sayısı (CRM'den okunur)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="co-meeting_stage">CRM'de toplantı sayılan aşama</label>
+                <input type="text" id="co-meeting_stage" data-no-i18n placeholder="Presentation Scheduled">
+                <small class="hint">HubSpot'taki fırsat aşamasının adı. Bu çeyrekte açılmış ve bu aşamaya ya da ilerisine gelmiş fırsatlar toplantı sayılır.</small>
+              </div>
+              <div class="form-group">
+                <label for="co-weekly_digest">Haftalık özet maili</label>
+                <select id="co-weekly_digest">
+                  <option value="off">Kapalı</option>
+                  <option value="on">Her pazartesi sabahı bildirim adresine gönder</option>
+                </select>
+                <small class="hint">Hedefe göre gidişatı, haftanın sayılarını ve CRM'deki açık fırsatları özetler. Gerçek gönderim ya da CRM verisi yoksa gönderilmez.</small>
+              </div>
               <div class="form-group" style="grid-column:1/-1">
                 <label for="co-reps">Satış temsilcileri — her satıra "Ad Soyad, e-posta, bölge ya da sektör"</label>
                 <textarea id="co-reps" rows="3" placeholder="Ayşe Demir, ayse@acme.com.tr, İstanbul&#10;Mehmet Kaya, mehmet@acme.com.tr, Ankara"></textarea>
@@ -299,6 +324,14 @@
       </div>
 
       <p class="note" id="kpi-note"></p>
+
+      <div class="card" id="digest-card">
+        <div class="card-header">
+          <h3>Haftalık özet</h3>
+          <button class="btn btn-outline btn-sm hidden" id="digest-send-btn" onclick="app.sendDigestNow()">Özeti şimdi mail gönder</button>
+        </div>
+        <div class="card-body" id="digest-body"></div>
+      </div>
 
       <div class="card" id="funnel-card">
         <div class="card-header"><h3>Kampanya hunisi</h3></div>

@@ -25,7 +25,7 @@ const COMPANY_EN = {
   sender_name: 'Deniz Yılmaz', sender_title: 'Business Development Specialist',
   // Bölge kuralı İstanbul yakalarını "avrupa" / "anadolu" kelimesiyle tanır; açıklaması parantez içinde.
   reps: 'Ayşe Demir, ayse.demir@lojiq.example, Avrupa (European side), Marmara\nMert Kaya, mert.kaya@lojiq.example, Anadolu (Anatolian side)\nElif Su, elif.su@lojiq.example, Ankara, Ege',
-  rep_rule: 'region', followup_days: '3, 7',
+  rep_rule: 'region', followup_days: '3, 7', goal_target: '10', goal_metric: 'positive',
   legal_name: 'Lojiq Software Inc.', address: 'Sample St. No: 1, Istanbul', phone: '', optout_text: '', unsubscribe_label: ''
 };
 const COMPANY_TR = {
@@ -37,7 +37,7 @@ const COMPANY_TR = {
   cta: '20 dakikalık kısa bir görüşme', tone: 'resmi',
   sender_name: 'Deniz Yılmaz', sender_title: 'İş Geliştirme Uzmanı',
   reps: 'Ayşe Demir, ayse.demir@lojiq.example, Avrupa yakası, Marmara\nMert Kaya, mert.kaya@lojiq.example, Anadolu yakası\nElif Su, elif.su@lojiq.example, Ankara, Ege',
-  rep_rule: 'region', followup_days: '3, 7',
+  rep_rule: 'region', followup_days: '3, 7', goal_target: '10', goal_metric: 'positive',
   legal_name: 'Lojiq Yazılım A.Ş.', address: 'Örnek Mah. Demo Cad. No: 1, İstanbul', phone: '', optout_text: '', unsubscribe_label: ''
 };
 const COMPANY = pick(COMPANY_TR, COMPANY_EN);

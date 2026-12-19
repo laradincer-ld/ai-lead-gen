@@ -47,6 +47,9 @@ const COMPANY_DEFAULTS = {
   followup_days: '3, 7',
   // Yeni yanıt geldiğinde özet mailin gideceği adres(ler); boşsa bildirim gönderilmez.
   notify_email: '',
+  // Çeyrek hedefi ve haftalık özet (Dashboard kartı, pazartesi maili). Hedef boşsa gidişat hesaplanmaz.
+  // goal_metric: 'positive' (olumlu yanıt) ya da 'meeting' (CRM'de toplantı aşamasına gelen fırsat; meeting_stage o aşamanın adıdır).
+  goal_target: '', goal_metric: 'positive', meeting_stage: '', weekly_digest: 'off',
   // Her mailin altına eklenen gönderen kimliği ve ret yolu (bkz. app.js → emailFooter).
   legal_name: '', registry_no: '', address: '', phone: '',
   optout_text: '', // boş: metin kendiliğinden seçilir (bkz. optoutText)

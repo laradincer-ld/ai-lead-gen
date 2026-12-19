@@ -14,6 +14,7 @@ const optout = require('./optout');
 const demo = require('./demo');
 const agent = require('./agent');
 const rules = require('./public/rules.js'); // tarayıcıyla ortak iş kuralları
+const digestLib = require('./digest');
 const crypto = require('crypto');
 const dns = require('dns');
 const nodemailer = require('nodemailer');
@@ -983,6 +984,75 @@ async function applyInbox() {
   return out;
 }
 
+// ── Haftalık özet ──
+// Çeyrek hedefine göre gidişat, haftanın sayıları ve CRM'deki fırsatların özeti. Dashboard kartı (GET /api/digest) ve
+// haftalık mail aynı veriyi kullanır. Sayıları kod hesaplar (rules.weeklyDigest, digest.summarizeDeals); model yoktur.
+// CRM yalnızca okunur. Mail iç bildirimdir (Şirket Profili'ndeki bildirim adresine): limite ve çıkış bağlantısına
+// tabi değildir. Gerçek gönderim de CRM verisi de yoksa mail gitmez: simülasyon sayıları posta kutusuna düşmesin.
+let crmCache = null;
+async function crmSummary(company, { now = new Date(), fresh = false } = {}) {
+  if (!hubspot.isConfigured()) return { status: 'not_configured' };
+  const stage = String((company || {}).meeting_stage || '').trim().slice(0, 80);
+  if (!fresh && crmCache && crmCache.stage === stage && now.getTime() - crmCache.at < 5 * 60000) return crmCache.value;
+  try {
+    const pipelines = await hubspot.dealPipelines();
+    const list = await hubspot.listDeals(1000);
+    const value = { status: 'ok', ...digestLib.summarizeDeals(list.deals, pipelines, { now, quarterStart: rules.quarterOf(now).start, meetingStage: stage, truncated: list.truncated }) };
+    crmCache = { stage, at: now.getTime(), value };
+    return value;
+  } catch (e) {
+    console.error('CRM özeti okunamadı:', e.message);
+    return { status: 'error', error: String(e.message || 'hata').slice(0, 200) };
+  }
+}
+async function buildDigest(profile, opts = {}) {
+  const company = (await loadCompany()) || {};
+  const leads = (await db.all('SELECT id, data FROM leads WHERE profile_id = ?', [profile])).map((x) => ({ ...db.parseJson(x.data), id: Number(x.id) }));
+  return rules.weeklyDigest({ leads, company, icp: (await loadState('icp')) || {}, crm: await crmSummary(company, opts), now: opts.now || new Date() });
+}
+const setState = (key, value) => db.run(`INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?)
+  ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, [key, JSON.stringify(value), new Date().toISOString()]);
+async function sendDigest() {
+  const company = (await loadCompany()) || {};
+  const to = String(company.notify_email || '').split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter((e) => EMAIL_RE.test(e));
+  if (!to.length) return { sent: false, reason: 'no_address' };
+  const [box] = await db.all('SELECT email FROM oauth_tokens ORDER BY email');
+  if (!box) return { sent: false, reason: 'no_mailbox' };
+  const d = await buildDigest('main', { fresh: true });
+  if (d.mode !== 'real' && !(d.crm && d.crm.status === 'ok')) return { sent: false, reason: 'nothing_real' };
+  await gmail.send(box.email, { to: to.join(', '), subject: `Haftalık özet: ${d.quarter.year} yılı ${d.quarter.n}. çeyrek`,
+    body: digestLib.mailText(d, { base: String(process.env.APP_BASE_URL || '').replace(/\/$/, '') }), fromName: company.name || 'AI Lead Gen' });
+  return { sent: true, recipients: to.length };
+}
+// Arka plan görevinden çağrılır: Şirket Profili'nde açıksa haftada bir gönderir. Anahtar önce yazılır ki aynı anda
+// gelen iki çalışma iki mail atmasın; gönderilemezse geri alınır ve bir sonraki çalışmada yeniden denenir.
+async function digestIfDue(now = new Date()) {
+  const company = await loadCompany();
+  if (!company || company.weekly_digest !== 'on') return null;
+  const key = digestLib.weekKey(now), last = await loadState('digest_sent');
+  if (last === key) return null;
+  await setState('digest_sent', key);
+  try {
+    const r = await sendDigest();
+    if (!r.sent) await setState('digest_sent', last || '');
+    return r;
+  } catch (e) {
+    await setState('digest_sent', last || '');
+    console.error('Haftalık özet gönderilemedi:', e.message);
+    return { sent: false, reason: 'error' };
+  }
+}
+app.get('/api/digest', wrap(async (req, res) => {
+  res.json(await buildDigest(validProfile(req.query.profile_id) ? req.query.profile_id : 'main'));
+}));
+const DIGEST_WHY = { no_address: 'Şirket Profili\'nde bildirim e-postası tanımlı değil', no_mailbox: 'Bağlı bir Gmail gönderim kutusu yok',
+  nothing_real: 'Henüz gerçek gönderim ya da CRM verisi yok; özet maili gönderilmedi' };
+app.post('/api/digest/send', wrap(async (req, res) => {
+  const r = await sendDigest();
+  if (!r.sent) return res.status(400).json({ error: DIGEST_WHY[r.reason] || 'Özet gönderilemedi', code: r.reason });
+  res.json(r);
+}));
+
 // Cloud Scheduler saatte bir çağırır. Giriş gerektirmez; X-Cron-Secret başlığı CRON_SECRET ile eşleşmelidir.
 app.post('/api/cron/tick', wrap(async (req, res) => {
   const secret = process.env.CRON_SECRET || '';
@@ -992,6 +1062,7 @@ app.post('/api/cron/tick', wrap(async (req, res) => {
   const summary = await seq.tick();
   summary.applied = await applyInbox();
   summary.crm = await mirrorHistoryToCrm(50);
+  summary.digest = await digestIfDue();
   res.json(summary);
 }));
 

@@ -96,4 +96,39 @@ async function listCustomerCompanies(max = 1000) {
   return { customers: out.slice(0, max), truncated: true };
 }
 
-module.exports = { isConfigured, upsertCompany, upsertContact, addNote, createDeal, listCustomerCompanies };
+// Fırsatlar (haftalık özet için), en son değişenden başlayarak en fazla `max` kayıt. Yalnızca okur.
+// Özel uygulamada crm.objects.deals.read izni gerekir.
+const DEAL_PROPS = ['dealname', 'amount', 'dealstage', 'pipeline', 'closedate', 'createdate', 'hs_lastmodifieddate'];
+async function listDeals(max = 1000) {
+  const out = [];
+  let after;
+  while (out.length < max) {
+    const page = await hs('POST', '/crm/v3/objects/deals/search', {
+      sorts: [{ propertyName: 'hs_lastmodifieddate', direction: 'DESCENDING' }], properties: DEAL_PROPS, limit: 100, ...(after ? { after } : {})
+    });
+    for (const d of (page && page.results) || []) {
+      const p = d.properties || {};
+      out.push({ id: String(d.id), name: p.dealname || '', amount: Number(p.amount) || 0, stage: p.dealstage || '', pipeline: p.pipeline || '',
+        created: p.createdate || '', modified: p.hs_lastmodifieddate || '', closed: p.closedate || '' });
+    }
+    after = page && page.paging && page.paging.next && page.paging.next.after;
+    if (!after) return { deals: out.slice(0, max), truncated: false };
+  }
+  return { deals: out.slice(0, max), truncated: true };
+}
+
+// Fırsat hatları ve aşamaları. Aşama kimlikleri hesaba göre değişir (varsayılan hatta "appointmentscheduled" gibi adlar,
+// özel hatlarda sayılar); kapalı/kazanıldı bilgisi aşamanın metadata alanından okunur (olasılık 1: kazanıldı, 0: kaybedildi).
+async function dealPipelines() {
+  const data = await hs('GET', '/crm/v3/pipelines/deals');
+  return ((data && data.results) || []).map((p) => ({
+    id: String(p.id), label: p.label || '',
+    stages: (p.stages || []).map((s) => {
+      const m = s.metadata || {}, prob = m.probability === undefined || m.probability === '' ? NaN : Number(m.probability);
+      const closed = String(m.isClosed) === 'true' || prob === 0 || prob === 1;
+      return { id: String(s.id), label: s.label || String(s.id), order: Number(s.displayOrder) || 0, closed, won: closed && prob === 1, lost: closed && prob !== 1 };
+    })
+  }));
+}
+
+module.exports = { isConfigured, upsertCompany, upsertContact, addNote, createDeal, listCustomerCompanies, listDeals, dealPipelines };

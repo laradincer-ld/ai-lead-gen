@@ -111,7 +111,9 @@
               <div class="form-group">
                 <label for="co-website">Web sitesi</label>
                 <input type="text" id="co-website" placeholder="acme.com.tr">
+                <button type="button" class="btn btn-outline btn-sm" style="margin-top:8px" onclick="app.fillFromWebsite()">Web sitesinden öner</button>
               </div>
+              <div id="site-suggest" style="grid-column:1/-1"></div>
               <div class="form-group">
                 <label>Logo (PNG, JPG veya SVG)</label>
                 <input type="file" id="co-logo-file" accept="image/*" style="display:none" onchange="app.pickLogo(this)">

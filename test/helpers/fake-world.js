@@ -11,7 +11,7 @@ const state = {
   dns: {},
   mx: {},
   gmail: { messages: [], revoked: [], failSend: null, seq: 0 },
-  ai: { calls: [], next: [], research: { pauseFirst: false, results: [], text: '', companies: [] }, csvMapping: {}, agent: [] },
+  ai: { calls: [], next: [], research: { pauseFirst: false, results: [], text: '', companies: [] }, site: { results: [], text: '', profile: {} }, csvMapping: {}, agent: [] },
   apollo: { people: [], matches: {}, calls: [], fail: null },
   lusha: { calls: [], responses: {}, fail: null },
   hunter: { calls: [], finder: {}, verifier: {}, domains: {}, companies: {}, fail: null },
@@ -152,7 +152,9 @@ function anthropicReply(init, via) {
   const isReply = String(body.system).includes('sınıflandırıyor');
   const searching = (body.tools || []).some((t) => /^web_search_/.test(t.type));
   const agentic = (body.tools || []).some((t) => t.name === 'research_companies');
-  const kind = agentic ? 'agent' : searching ? 'research' : String(body.system).includes('pazar araştırması metnindeki') ? 'research_extract'
+  const sys = String(body.system);
+  const kind = agentic ? 'agent' : searching ? (sys.includes('web sitesini inceleyen') ? 'site' : 'research') : sys.includes('web sitesi incelemesindeki') ? 'site_extract'
+    : sys.includes('pazar araştırması metnindeki') ? 'research_extract'
     : String(body.system).includes('sütunlarını eşleştiriyorsun') ? 'csv' : isReply ? 'reply' : 'email';
   state.ai.calls.push({ kind, model: body.model, system: String(body.system), user, tools: body.tools || null, turns: body.messages.length,
     betas: init.headers ? new Headers(init.headers).get('anthropic-beta') : null, fallbacks: body.fallbacks === undefined ? null : body.fallbacks, output_config: body.output_config || null, ...via });
@@ -171,6 +173,13 @@ function anthropicReply(init, via) {
     }
     return reply([...(r.pauseFirst ? [] : search), { type: 'text', text: r.text }], { usage: { input_tokens: 1, output_tokens: 1, server_tool_use: { web_search_requests: r.pauseFirst ? 1 : 2 } } });
   }
+  if (kind === 'site') {
+    const r = state.ai.site;
+    return reply([{ type: 'server_tool_use', id: 'srvtoolu_1', name: 'web_search', input: { query: 'sahte arama' } },
+      { type: 'web_search_tool_result', tool_use_id: 'srvtoolu_1', content: r.results.map((x) => ({ type: 'web_search_result', url: x.url, title: x.title || '', encrypted_content: 'x' })) },
+      { type: 'text', text: r.text }], { usage: { input_tokens: 1, output_tokens: 1, server_tool_use: { web_search_requests: 2 } } });
+  }
+  if (kind === 'site_extract') return reply([{ type: 'text', text: JSON.stringify(state.ai.site.profile) }]);
   if (kind === 'research_extract') return reply([{ type: 'text', text: JSON.stringify({ companies: state.ai.research.companies }) }]);
   if (kind === 'csv') return reply([{ type: 'text', text: JSON.stringify(state.ai.csvMapping) }]);
   const next = state.ai.next.shift();

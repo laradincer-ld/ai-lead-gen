@@ -1354,7 +1354,24 @@
   "Zincir işletme.": "Chain business.",
   "Zorunlu alanlar: {0}": "Required fields: {0}",
   "Mail dili": "Email language",
-  "Mailler, takipler, alt bilgi ve cevap taslakları bu dilde yazılır. Arayüz dilinden bağımsızdır.": "Emails, follow-ups, the footer and reply drafts are written in this language. It is independent of the interface language."
+  "Mailler, takipler, alt bilgi ve cevap taslakları bu dilde yazılır. Arayüz dilinden bağımsızdır.": "Emails, follow-ups, the footer and reply drafts are written in this language. It is independent of the interface language.",
+  "✓ sitede görüldü": "✓ seen on the site",
+  "Bunlar maillerde rakam ve referans olarak kullanılır. Doğru olduğundan emin olduklarınızı kendiniz seçin.": "These are used in emails as figures and references. Select only the ones you are sure are correct.",
+  "Claude web sitenizi okuyor… Bu bir dakika kadar sürebilir": "Claude is reading your website… This may take about a minute",
+  "Claude web sitenizi okuyup profil alanları için öneri hazırlayacak. Bir dakika kadar sürebilir. Web araması ve Claude kullanımı ücretlidir. Devam edilsin mi?": "Claude will read your website and prepare suggestions for the profile fields. It may take about a minute. Web search and Claude usage are paid. Continue?",
+  "Kanıtlanmış bilgi adayları": "Proof point candidates",
+  "Kime, hangi sorunu çözüyorsunuz": "Who you serve and which problem you solve",
+  "Önce web sitesi adresini yazın": "Enter the website address first",
+  "Öne çıkan faydalar": "Key benefits",
+  "Öneriler sitenizdeki metinden çıkarıldı. Seçtikleriniz forma yazılır; profil siz kaydedene kadar değişmez.": "The suggestions were extracted from the text on your site. What you select is written into the form; the profile does not change until you save.",
+  "Seçilenler forma yazıldı. Gözden geçirip \"Şirket Profilini Kaydet\" ile kaydedin": "The selected items were written into the form. Review them and save with \"Save Company Profile\"",
+  "Seçilenleri forma yaz": "Write selected to form",
+  "Site okunamadı": "The site could not be read",
+  "Siteden kullanılabilir bilgi çıkarılamadı": "No usable information could be extracted from the site",
+  "Sunucuya ulaşılamadı ya da işlem zaman aşımına uğradı": "The server could not be reached or the operation timed out",
+  "Vazgeç": "Cancel",
+  "Web sitesinden öner": "Suggest from website",
+  "Web sitesinden öneri": "Suggestions from the website"
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = D; else root.I18N_EN = D;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -2,7 +2,7 @@
 
 An outbound sales workspace for a small B2B team: define who you sell to, find the companies and people, write a personal first email and two follow-ups with Claude, approve every message yourself, send from a pool of Gmail mailboxes, and route the replies to the right sales rep.
 
-It is a working application, not a prototype of one screen: about 375 automated tests, a deployment on Cloud Run with PostgreSQL, and a public read-only demo.
+It is a working application, not a prototype of one screen: about 380 automated tests, a deployment on Cloud Run with PostgreSQL, and a public read-only demo.
 
 **Try it (no sign-in, sample data, nothing is sent):**
 
@@ -22,7 +22,7 @@ Company profile → ICP → find leads → overlap check → AI email + 2 follow
 
 | Step | What happens |
 | --- | --- |
-| Company profile | One company per installation. What you sell, proof points you can back up, tone, sales reps and how replies are distributed among them. |
+| Company profile | One company per installation. What you sell, proof points you can back up, tone, sales reps and how replies are distributed among them. Claude can read the company's own website and suggest the fields; nothing is saved until you pick and save, and proof points are never pre-selected. Run once against the real API on a public site: the fields were accurate, but the proof points came back with the model's own caveats mixed in, so the prompt was tightened afterwards. |
 | ICP | Sector, location, target titles, pain points. Every lead gets a 0–100 fit score with the reason for each criterion. |
 | Lead sources | Apollo search, Lusha search, CSV in any column layout (Claude maps unknown headers), and company research with Claude's web search. Missing emails are filled from Lusha or Hunter. |
 | Overlap check | Existing customers (typed in or pulled from HubSpot) and people already contacted in another campaign are filtered out before any email is written. |
@@ -84,7 +84,7 @@ npm run demo:en
 npm test
 ```
 
-About 375 tests in roughly ten seconds. A fake layer loaded into the server process imitates Google OAuth, Gmail, Claude, Apollo, Lusha, Hunter and HubSpot in memory; any unknown outbound address fails the test, so the suite cannot reach a real service or spend credits. The browser script runs in Node against a fake DOM, which is how the business rules and the end-to-end flow are covered without a browser.
+About 380 tests in roughly ten seconds. A fake layer loaded into the server process imitates Google OAuth, Gmail, Claude, Apollo, Lusha, Hunter and HubSpot in memory; any unknown outbound address fails the test, so the suite cannot reach a real service or spend credits. The browser script runs in Node against a fake DOM, which is how the business rules and the end-to-end flow are covered without a browser.
 
 ## How it is built
 

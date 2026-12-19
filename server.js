@@ -1661,6 +1661,29 @@ app.post('/api/leads/check-domains', wrap(async (req, res) => {
 // adımda (Hunter alan adı araması, Lusha, CSV) bulunur. Web araması ayrıca ücretlendirildiği için günlük araştırma
 // sayısı sınırlıdır (DAILY_RESEARCH_LIMIT, varsayılan 10) ve her araştırma günlük AI sınırına da sayılır.
 const researchLimit = () => Number(process.env.DAILY_RESEARCH_LIMIT) || 10;
+const researchUsedLast24h = async () => Number((await db.all("SELECT COUNT(*) AS n FROM ai_usage WHERE kind = 'research' AND created_at >= ?", [new Date(Date.now() - 86400000).toISOString()]))[0].n);
+
+// Şirket Profili için web sitesinden öneri: Claude yalnızca verilen alan adında arar. Hiçbir şey kaydedilmez;
+// kullanıcı öneriyi ekranda seçer ve profili kendisi kaydeder. Günlük araştırma sınırına dahildir.
+app.post('/api/company/from-website', wrap(async (req, res) => {
+  if (!llm.isConfigured()) return res.status(400).json({ error: llm.missing(), code: 'AI_NOT_CONFIGURED' });
+  const domain = bareDomain((req.body || {}).url);
+  // Yalnızca genel alan adları: IP adresi, localhost ve tek parçalı adlar kabul edilmez.
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(domain) || domain.length > 200) return res.status(400).json({ error: 'Geçerli bir web sitesi adresi girin (ör. acme.com.tr)' });
+  if (await researchUsedLast24h() >= researchLimit() || await aiUsedLast24h() >= aiLimit()) {
+    return res.status(429).json({ error: 'Günlük araştırma sınırı doldu', code: 'AI_DAILY_LIMIT' });
+  }
+  try {
+    const company = (await loadCompany()) || {};
+    const out = await llm.profileFromWebsite({ domain, language: company.language });
+    await db.run('INSERT INTO ai_usage (kind, model, created_at) VALUES (?, ?, ?)', ['research', out.model || null, new Date().toISOString()]);
+    res.json({ domain, suggestion: out.suggestion, proof_candidates: out.proof_candidates, searches: out.searches });
+  } catch (e) {
+    const d = llm.describeError(e);
+    if (d.status >= 500) console.error('Web sitesinden profil:', e);
+    res.status(d.status).json({ error: d.error });
+  }
+}));
 app.post('/api/leads/research', wrap(async (req, res) => {
   if (!llm.isConfigured()) return res.status(400).json({ error: llm.missing(), code: 'AI_NOT_CONFIGURED' });
   const company = await loadCompany();

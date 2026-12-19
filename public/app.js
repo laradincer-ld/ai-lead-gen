@@ -912,6 +912,85 @@ const app = {
   _companyFields: ['name', 'website', 'offering', 'description', 'value_props', 'proof_points', 'cta', 'tone', 'language', 'sender_name', 'sender_title', 'sending_domain', 'reps', 'rep_rule', 'followup_days', 'notify_email', 'unsubscribe_label', 'accent',
     'legal_name', 'registry_no', 'address', 'phone', 'optout_text'],
 
+  // ── Web sitesinden profil önerisi ──
+  // Claude şirketin sitesini okur ve alanlar için öneri getirir. Öneri forma kullanıcının seçtiği kadarıyla yazılır,
+  // profil ancak "Kaydet" ile değişir. Kanıt adayları maillerde rakam olarak kullanılacağı için önceden seçili gelmez.
+  _site: null,
+  _sitePicked: new Set(),
+  _siteFields: [['name', 'Şirket adı'], ['offering', 'Ne sunuyorsunuz'], ['description', 'Kime, hangi sorunu çözüyorsunuz'], ['value_props', 'Öne çıkan faydalar']],
+
+  async fillFromWebsite() {
+    const url = document.getElementById('co-website').value.trim();
+    if (!url) return this.toast('Önce web sitesi adresini yazın', 'error');
+    if (!confirm('Claude web sitenizi okuyup profil alanları için öneri hazırlayacak.\n\nBir dakika kadar sürebilir. Web araması ve Claude kullanımı ücretlidir.\n\nDevam edilsin mi?')) return;
+    this.toast('Claude web sitenizi okuyor… Bu bir dakika kadar sürebilir', 'info');
+    let data;
+    try {
+      const res = await fetch('/api/company/from-website', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
+      data = await res.json().catch(() => ({}));
+      if (!res.ok) return this.toast(data.error || 'Site okunamadı', 'error');
+    } catch { return this.toast('Sunucuya ulaşılamadı ya da işlem zaman aşımına uğradı', 'error'); }
+    const s = data.suggestion;
+    if (!s || !(s.offering || s.description || (s.value_props || []).length || (data.proof_candidates || []).length)) return this.toast('Siteden kullanılabilir bilgi çıkarılamadı', 'info');
+    this._site = data;
+    const value = f => (Array.isArray(s[f]) ? s[f].join('\n') : s[f] || '');
+    // Yalnızca formda boş olan alanların önerisi seçili gelir: kullanıcının yazdığının üzerine kendiliğinden yazılmaz.
+    this._sitePicked = new Set(this._siteFields.map(([f]) => f).filter(f => value(f) && !document.getElementById(`co-${f}`).value.trim()));
+    this.renderSiteSuggest();
+  },
+
+  renderSiteSuggest() {
+    const box = document.getElementById('site-suggest');
+    const d = this._site;
+    if (!d) { box.innerHTML = ''; return; }
+    const safeUrl = u => (/^https?:\/\//i.test(u || '') ? u : '');
+    const check = key => `<input type="checkbox" style="width:auto;margin-top:3px" ${this._sitePicked.has(key) ? 'checked' : ''} onchange="app.toggleSitePick(${jsArg(key)}, this.checked)">`;
+    const s = d.suggestion;
+    const fields = this._siteFields.map(([f, label]) => {
+      const v = Array.isArray(s[f]) ? s[f].join('\n') : s[f] || '';
+      return v ? `<label style="display:flex;gap:10px;align-items:flex-start;margin:8px 0;font-weight:400">${check(f)}<span><strong>${label}</strong><br><span data-no-i18n style="white-space:pre-line">${esc(v)}</span></span></label>` : '';
+    }).join('');
+    const proofs = (d.proof_candidates || []).map((p, i) => `<label style="display:flex;gap:10px;align-items:flex-start;margin:8px 0;font-weight:400">${check(`proof:${i}`)}<span><span data-no-i18n>${esc(p.text)}</span>
+      <span style="font-size:13px;color:${p.source_verified ? '#047857' : '#b45309'}">${p.source_verified ? '✓ sitede görüldü' : '⚠ kaynak doğrulanamadı'}</span>
+      ${safeUrl(p.source_url) ? `<a href="${esc(safeUrl(p.source_url))}" target="_blank" rel="noopener noreferrer" style="font-size:13px">kaynağı aç</a>` : ''}</span></label>`).join('');
+    box.innerHTML = `<div class="card" style="margin:8px 0 16px;border:1px solid var(--border)"><div class="card-body">
+      <strong>Web sitesinden öneri</strong>
+      <p style="color:var(--text-secondary);margin:6px 0 10px">Öneriler sitenizdeki metinden çıkarıldı. Seçtikleriniz forma yazılır; profil siz kaydedene kadar değişmez.</p>
+      ${fields}
+      ${proofs ? `<p style="margin:14px 0 4px"><strong>Kanıtlanmış bilgi adayları</strong></p>
+      <p style="color:var(--text-secondary);margin:0 0 6px">Bunlar maillerde rakam ve referans olarak kullanılır. Doğru olduğundan emin olduklarınızı kendiniz seçin.</p>${proofs}` : ''}
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <button type="button" class="btn btn-primary btn-sm" onclick="app.applySiteSuggestion()">Seçilenleri forma yaz</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="app.dismissSiteSuggestion()">Vazgeç</button>
+      </div></div></div>`;
+  },
+
+  toggleSitePick(key, on) {
+    if (on) this._sitePicked.add(key); else this._sitePicked.delete(key);
+  },
+
+  applySiteSuggestion() {
+    const d = this._site;
+    if (!d) return;
+    const s = d.suggestion;
+    for (const [f] of this._siteFields) {
+      if (this._sitePicked.has(f)) document.getElementById(`co-${f}`).value = Array.isArray(s[f]) ? s[f].join('\n') : s[f] || '';
+    }
+    // Kanıtlar mevcut satırların altına eklenir; aynı satır ikinci kez yazılmaz.
+    const el = document.getElementById('co-proof_points');
+    const lines = el.value.split('\n').map(x => x.trim()).filter(Boolean);
+    (d.proof_candidates || []).forEach((p, i) => { if (this._sitePicked.has(`proof:${i}`) && !lines.includes(p.text)) lines.push(p.text); });
+    el.value = lines.join('\n');
+    this.dismissSiteSuggestion();
+    this.toast('Seçilenler forma yazıldı. Gözden geçirip "Şirket Profilini Kaydet" ile kaydedin', 'info');
+  },
+
+  dismissSiteSuggestion() {
+    this._site = null;
+    this._sitePicked = new Set();
+    this.renderSiteSuggest();
+  },
+
   loadCompanyForm() {
     const co = activeProfile().company;
     this._companyFields.forEach(f => { const el = document.getElementById(`co-${f}`); if (el) el.value = co[f] || ''; });

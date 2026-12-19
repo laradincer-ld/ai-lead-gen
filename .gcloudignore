@@ -1,0 +1,11 @@
+# Cloud Run'a yüklenmeyecekler (gizli anahtarlar, yerel veritabanı, bağımlılıklar derlemede yeniden kurulur).
+.env
+.env.*
+!.env.example
+.git/
+.claude/
+node_modules/
+data/
+docs/
+*.db
+*.db-*

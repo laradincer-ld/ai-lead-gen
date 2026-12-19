@@ -1,0 +1,33 @@
+{
+  "name": "ai-lead-gen",
+  "version": "1.0.0",
+  "description": "B2B outbound sales workspace: lead sourcing, AI-drafted emails with human approval, reply routing",
+  "license": "MIT",
+  "main": "server.js",
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "dev": "node --env-file-if-exists=.env server.js",
+    "migrate:pg": "node scripts/sqlite-to-postgres.js",
+    "test": "node --test \"test/*.test.js\"",
+    "demo": "DEMO_MODE=1 PORT=3200 node server.js",
+    "demo:en": "DEMO_MODE=1 UI_LANG=en PORT=3201 node server.js",
+    "demo:seed": "node scripts/build-demo-seed.js && node scripts/build-demo-seed.js en"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.3.0",
+    "@anthropic-ai/vertex-sdk": "^1.2.0",
+    "express": "^4.21.0",
+    "google-auth-library": "^10.9.1",
+    "nodemailer": "^10.1.1",
+    "pg": "8.13.1"
+  },
+  "allowScripts": {
+    "better-sqlite3@11.10.0": true
+  },
+  "optionalDependencies": {
+    "better-sqlite3": "^11.7.0"
+  }
+}

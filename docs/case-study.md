@@ -1,0 +1,67 @@
+# Case study: an outbound workflow where the AI drafts and a person decides
+
+Live demo: [English](https://leadgen-demo-en-344629457065.europe-west1.run.app) · [Turkish](https://leadgen-demo-344629457065.europe-west1.run.app) · Code and setup: [README](../README.md)
+
+## The problem
+
+A small B2B sales team doing outbound spends most of its time on work that is not selling: building a list, checking that the company is not already a customer, finding the right person and a working address, writing a first email that does not read like a template, remembering to follow up, and then sorting replies and passing the warm ones to the right colleague. Each step usually lives in a different tool, and the hand-offs between them are where leads get lost or get emailed twice.
+
+The obvious answer is to automate all of it with a language model. The obvious failure is a system that sends confident, slightly wrong emails at scale from the company's own domain. I wanted to find out how much of the work a model can take over while a person stays responsible for everything that leaves the building.
+
+The project began as a proof of concept for a B2B sales team in Turkey and continued as a personal project.
+
+## What I built
+
+One application that covers the whole path: company profile, ideal customer profile, lead sourcing, overlap check, email and follow-up drafting, approval, sending, reply handling, handoff to a sales rep, and CRM sync. The [README](../README.md#what-it-does) lists each step.
+
+Three parts are worth describing in more detail.
+
+**Reply handling.** A background job reads replies from Gmail, classifies them into seven classes, assigns a rep by region, sector or load, drafts an answer, sets a reminder for "get back to me in spring", extracts the referred person from "this is not my area, write to X", and opens a CRM deal for warm replies. The user sees a prioritised list instead of an inbox.
+
+**The campaign agent.** The user writes a goal in one sentence. Claude then works with three tools: research companies on the web, look up contacts for the companies it found, and finish with a reasoned list. In the one real run so far it noticed that its first research returned weak results and changed the focus on its own. It has no tool for sending or saving, so the worst it can do is suggest a bad list.
+
+**The prospect pool.** A separate module that learns from order history which kinds of businesses buy, scores new ones from 0 to 100 and explains each score. It currently runs on synthetic data and is labelled that way everywhere it appears.
+
+## Decisions that shaped it
+
+**Approval is a server rule, not a button.** It is not enough for the interface to ask for confirmation. The server schedules a follow-up only if its exact text arrived as part of an approved send, and it cancels pending follow-ups on any reply, bounce, opt-out or reset. An automated email that nobody read cannot exist in this system.
+
+**The model never sees who the person is.** Prompts carry company, title, sector and city. Names and addresses are added after the model returns. This costs some personalisation and removes a whole category of risk: personal data in a third-party API, and a model addressing someone by a name it guessed.
+
+**A hook needs a source.** The line that makes an email feel personal ("I saw you opened a second warehouse") is also the line most likely to be invented. So a hook is only produced from data with a source, the source is shown next to the draft, and findings from web research never become a hook until the user has opened the link.
+
+**Verify what the model cites.** Web research returns companies with source URLs. Each URL is checked against the search results the model actually received; anything that does not appear there is flagged and left unselected.
+
+**Agent memory is derived, not written.** The agent improves across runs because the next run is told which companies the user accepted and rejected and what the user noted. The model does not write its own memory. Company names and research text come from the open web, and letting that flow into a permanent instruction would be an injection path.
+
+**Protect the sender.** Warm-up limits, per-mailbox caps, a bounce brake and a cooldown per address are enforced where the email is sent, so no code path can skip them. Emails are plain, with no tracking pixel, which means there is no open rate. I chose deliverability over that metric.
+
+**History is append-only.** What was sent to whom, and who opted out, is the record a company needs if someone complains. Database triggers reject changes to it, and "reset all data" leaves it alone.
+
+**Tests cannot spend money.** Every external service has an in-memory fake, and an unknown outbound address fails the test. That made it safe to let an AI pair programmer run the suite freely, and it is why a rule such as "no send without approval" has a test that breaks when the rule is loosened.
+
+## What I measured
+
+- Web research, one real run: five companies requested, four searches, 58 seconds, roughly 71 thousand input and 5 thousand output tokens (about 0.40 USD). All five companies were real and their sources verified.
+- Campaign agent, one real run with Claude and Hunter: four turns, two research calls, 245 seconds. Research mostly found companies through job listings, eight of nine came back without a domain, and a contact was found at only one.
+- Real Claude email generation on sample leads: thirteen calls, no invented facts beyond the company profile.
+
+These are single runs, not benchmarks. I have no reply-rate numbers, because no campaign has been sent to real prospects; opens and replies in the demo are simulated.
+
+## What did not work, and what I changed
+
+- **Contact data is the bottleneck, not writing.** For mid-sized Turkish companies, contact lookup returned zero or one person per domain. The agent now recommends such a company without a contact and says so, instead of dropping it or guessing.
+- **Name-based domain lookup returns look-alikes.** Searching a provider by company name returned a different company with a similar name. A returned domain is now accepted only when the organisation name matches, and it is shown with a warning.
+- **Rule-based classification is brittle.** Substring rules misread ordinary sentences as auto-replies. Claude classifies real replies now; the rules remain as a fallback and always win for "unsubscribe".
+- **Too much logic started in the browser.** Scoring, the generation flow and the overlap check still run client-side. Reply handling has been moved to the server; the rest is the next step before the product can serve more than one company.
+
+## What I would do next
+
+1. Send one small real campaign and measure positive-reply rate per hook type.
+2. Run the agent a second time on the same goal to see whether campaign memory improves the list.
+3. Support English email generation end to end (prompts, classifier rules, opt-out check).
+4. Move the remaining rules to the server and make the data model multi-tenant.
+
+## How I worked
+
+I wrote the product decisions and the rules above, chose the order of work, and tested against real accounts. Claude Code wrote most of the code under those rules. The file [CLAUDE.md](../CLAUDE.md) is the running agreement: structure, rules that must not be loosened, what has been verified against real services and what has not. Keeping that last list honest was the most useful habit of the project.

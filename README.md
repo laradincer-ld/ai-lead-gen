@@ -1,0 +1,120 @@
+# AI Lead Gen
+
+An outbound sales workspace for a small B2B team: define who you sell to, find the companies and people, write a personal first email and two follow-ups with Claude, approve every message yourself, send from a pool of Gmail mailboxes, and route the replies to the right sales rep.
+
+It is a working application, not a prototype of one screen: about 350 automated tests, a deployment on Cloud Run with PostgreSQL, and a public read-only demo.
+
+**Try it (no sign-in, sample data, nothing is sent):**
+
+- English: https://leadgen-demo-en-344629457065.europe-west1.run.app
+- Turkish: https://leadgen-demo-344629457065.europe-west1.run.app
+
+The product was built for the Turkish market, so Turkish is the source language of the interface and of the generated emails. The English interface is a translation layer on top; see [Languages](#languages).
+
+Background, design decisions and what I would do differently: [docs/case-study.md](docs/case-study.md).
+
+## What it does
+
+```
+Company profile → ICP → find leads → overlap check → AI email + 2 follow-ups
+      → human approval → send → follow-ups on day 3 and 7 → classify reply → route to rep → CRM
+```
+
+| Step | What happens |
+| --- | --- |
+| Company profile | One company per installation. What you sell, proof points you can back up, tone, sales reps and how replies are distributed among them. |
+| ICP | Sector, location, target titles, pain points. Every lead gets a 0–100 fit score with the reason for each criterion. |
+| Lead sources | Apollo search, Lusha search, CSV in any column layout (Claude maps unknown headers), and company research with Claude's web search. Missing emails are filled from Lusha or Hunter. |
+| Overlap check | Existing customers (typed in or pulled from HubSpot) and people already contacted in another campaign are filtered out before any email is written. |
+| Email generation | Claude writes a first email and two short follow-ups per lead from the company profile and a sourced "hook" (a new role, headcount growth, a note you wrote). Without an API key a template is used instead. |
+| Approval and sending | Nothing leaves without a person approving it. Follow-ups are approved together with the first email and go out in the same Gmail thread if there is no reply. |
+| Replies | A background job reads replies, classifies them (interested, wants information, later, wrong person, not interested, unsubscribe, auto-reply), assigns a rep, drafts an answer and opens a HubSpot deal for warm replies. |
+| Handoff | The BDR introduces the assigned rep in the same thread; later customer replies are forwarded to the rep. |
+| Campaign agent | You write the goal in one sentence. Claude researches companies, changes its approach when results are weak, looks up decision makers and returns a list with its reasoning. It cannot send or save anything. |
+| Prospect pool | A separate scoring module (`potential/`) that learns from order history and ranks new businesses 0–100 with an explanation. Runs on synthetic data only, and says so on screen. |
+
+## Guardrails
+
+Outbound email is easy to automate badly. Most of the code is about not doing that.
+
+- **A person approves every email.** The server only schedules follow-ups whose text arrived with an approved send. A reply, a bounce, an unsubscribe or a "this person left" mark cancels them.
+- **No personal data goes to the model.** Email generation receives company, title, sector and city, never a name or an address. Names inside a hook are swapped for placeholders before the request and restored afterwards. CSV sample rows are masked before column mapping. The campaign agent sees companies as `c1`, `c2` and contacts as a title and a verification status.
+- **Hooks come from data or are left out.** A hook needs a source (Apollo signal, a verified match, or a note the user wrote). Research findings never become a hook without the user reading the source. Every source URL returned by web research is checked against the actual search results; unverified ones are flagged.
+- **The agent has a budget and no hands.** Ten model turns, two research calls and a capped number of contact lookups per run. Its output is a suggestion list. Its memory of earlier runs is derived from what the user accepted and rejected, not written by the model, so text from the web cannot turn into a standing instruction.
+- **Sender reputation is enforced on the server.** Warm-up limits for new mailboxes, a daily cap per mailbox, a bounce brake that stops sending at 10% bounces, and a 30-day cooldown per address across all mailboxes.
+- **Unsubscribe always works.** Every email carries a signed one-click unsubscribe link and a `List-Unsubscribe-Post` header. The server refuses to send an email without the opt-out line or to an address on the opt-out list.
+- **History cannot be edited.** Sent emails, replies, bounces and opt-outs are written to a table that database triggers protect from UPDATE and DELETE. The opt-out list is derived from it.
+- **The demo cannot write.** In demo mode every non-read request returns 403, and the server refuses to start in demo mode if an API key, a Google identity or a real database is configured.
+
+## Run it locally
+
+Requires Node 22 (LTS). Node 26 cannot build `better-sqlite3` 11.
+
+```bash
+npm ci
+cp .env.example .env
+npm start
+```
+
+Open http://localhost:3000. With an empty `.env` the app runs without sign-in, on SQLite, with sample leads and template emails. Add keys to `.env` to switch features on:
+
+| Variable | Enables |
+| --- | --- |
+| `ANTHROPIC_API_KEY` | Claude for emails, reply classification, CSV column mapping, web research and the campaign agent |
+| `APOLLO_API_KEY`, `LUSHA_API_KEY`, `HUNTER_API_KEY` | Lead search, email lookup and verification |
+| `HUBSPOT_ACCESS_TOKEN` | Existing customers from the CRM, notes and deals written back |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in and sending through the Gmail API |
+| `LLM_PROVIDER` | `anthropic` (default), `vertex_claude` or `gemini` on Vertex AI |
+
+These services are paid. Set `MAIL_REDIRECT_TO` while trying real sending so that every email goes to your own address.
+
+The demo runs locally too:
+
+```bash
+npm run demo
+```
+
+```bash
+npm run demo:en
+```
+
+## Tests
+
+```bash
+npm test
+```
+
+About 350 tests in roughly ten seconds. A fake layer loaded into the server process imitates Google OAuth, Gmail, Claude, Apollo, Lusha, Hunter and HubSpot in memory; any unknown outbound address fails the test, so the suite cannot reach a real service or spend credits. The browser script runs in Node against a fake DOM, which is how the business rules and the end-to-end flow are covered without a browser.
+
+## How it is built
+
+- **Server:** Node and Express, one process. SQLite locally, PostgreSQL when `DATABASE_URL` is set; queries are written once in a shared dialect.
+- **Client:** plain JavaScript, no framework and no build step.
+- **Model layer (`llm.js`):** one set of prompts and JSON schemas, three providers. Every schema-bound call goes through a single function.
+- **Background work (`sequences.js`):** an hourly Cloud Scheduler call reads replies, classifies them and sends due follow-ups. Everything tied to a send is matched by Gmail thread id.
+- **Shared rules (`public/rules.js`):** reply classification, rep assignment and applying a reply to a lead live in one side-effect-free file used by both browser and server.
+- **Deployment:** Cloud Run and Cloud SQL, secrets in Secret Manager. Setup guide (Turkish): [docs/gcp-kurulum.md](docs/gcp-kurulum.md).
+
+A file-by-file map and the rules that must not be loosened are in [CLAUDE.md](CLAUDE.md) (Turkish). The feature-by-feature user guide is [docs/kullanim-kilavuzu.md](docs/kullanim-kilavuzu.md) (Turkish).
+
+## Languages
+
+Interface text stays Turkish in the source. When the language is English, `public/i18n.js` translates what reaches the screen from a dictionary keyed by the Turkish string (`public/i18n-en.js`); a test fails if a new string has no translation. The English demo also loads English sample data.
+
+English is interface and demo only. The prompts, the rule-based reply classifier and the server's opt-out check are Turkish, so sending English emails is not supported yet.
+
+## What is real and what is not
+
+- Verified against real services: Google sign-in, Gmail sending and reply reading in test mode, Claude email generation, web research (one run, five companies, all real and source-verified), the campaign agent with Claude and Hunter (one run).
+- Covered only by fake services so far: follow-up sequences on real Gmail, the mailbox pool with several real accounts, handoff, HubSpot, Lusha, the Vertex AI providers.
+- Simulated by design: opens, bounces and replies when Gmail is not connected, everything in the demo, and all data in the prospect pool. None of it is presented as a result.
+
+The full list, including known limits, is at the end of [CLAUDE.md](CLAUDE.md).
+
+## How it was made
+
+I designed the product and its rules, decided what to build and in what order, and tested it against real accounts. The code was written with Claude Code as a pair programmer; [CLAUDE.md](CLAUDE.md) is the working agreement the two of us kept up to date.
+
+## License
+
+[MIT](LICENSE)

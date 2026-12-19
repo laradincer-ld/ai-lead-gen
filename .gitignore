@@ -1,0 +1,12 @@
+node_modules/
+.env
+data/*.db
+data/*.db-journal
+data/*.db-wal
+data/*.db-shm
+
+# Claude Code kişisel ayarları
+.claude/settings.local.json
+CLAUDE.local.md
+linkedin-gorseller/
+.DS_Store

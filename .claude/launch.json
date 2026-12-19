@@ -1,0 +1,84 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ai-lead-gen",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "start"
+      ],
+      "port": 3000
+    },
+    {
+      "name": "ai-lead-gen-test",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "PORT=3100",
+        "DB_FILE=data/test.db",
+        "APOLLO_API_KEY=",
+        "LUSHA_API_KEY=",
+        "ANTHROPIC_API_KEY=",
+        "GOOGLE_CLIENT_ID=",
+        "GOOGLE_CLIENT_SECRET=",
+        "HUNTER_API_KEY=",
+        "HUBSPOT_ACCESS_TOKEN=",
+        "MAIL_REDIRECT_TO=",
+        "CRON_SECRET=",
+        "APP_BASE_URL=http://localhost:3100",
+        "SESSION_SECRET=yalnizca-yerel-test-icin-gizli-deger-0000",
+        "node",
+        "--env-file-if-exists=.env",
+        "server.js"
+      ],
+      "port": 3100
+    },
+    {
+      "name": "ai-lead-gen-demo",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "PORT=3200",
+        "DEMO_MODE=1",
+        "node",
+        "server.js"
+      ],
+      "port": 3200
+    },
+    {
+      "name": "ai-lead-gen-demo-en",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "PORT=3201",
+        "DEMO_MODE=1",
+        "UI_LANG=en",
+        "node",
+        "server.js"
+      ],
+      "port": 3201
+    },
+    {
+      "name": "ai-lead-gen-agent-trial",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "PORT=3300",
+        "DB_FILE=data/agent-trial.db",
+        "APOLLO_API_KEY=",
+        "LUSHA_API_KEY=",
+        "GOOGLE_CLIENT_ID=",
+        "GOOGLE_CLIENT_SECRET=",
+        "HUBSPOT_ACCESS_TOKEN=",
+        "GMAIL_USER=",
+        "GMAIL_APP_PASSWORD=",
+        "DATABASE_URL=",
+        "PGHOST=",
+        "CRON_SECRET=",
+        "LLM_PROVIDER=anthropic",
+        "APP_BASE_URL=http://localhost:3300",
+        "SESSION_SECRET=yalnizca-yerel-deneme-icin-gizli-deger-0000",
+        "node",
+        "--env-file-if-exists=.env",
+        "server.js"
+      ],
+      "port": 3300
+    }
+  ]
+}

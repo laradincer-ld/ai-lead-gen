@@ -1,0 +1,931 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Lead Gen - POC</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<!-- Dil katmanı sayfa içeriğinden önce yüklenir: İngilizce seçiliyse metinler ekrana gelirken çevrilir. -->
+<script src="i18n-en.js"></script>
+<script src="i18n.js"></script>
+</head>
+<body>
+
+<aside class="sidebar">
+  <div class="sidebar-brand">
+    <!-- Logo Şirket Profili'nden gelir (data URL); yoksa yerleşik işaret ve şirket adı kullanılır -->
+    <img id="brand-logo" class="brand-logo" alt="Logo"
+         onload="this.style.display='block';document.getElementById('brand-mark').style.display='none';document.getElementById('brand-name').style.display='none'"
+         onerror="this.style.display='none'">
+    <svg id="brand-mark" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+    <span id="brand-name">AI Lead Gen</span>
+  </div>
+  <nav class="sidebar-nav">
+    <div class="nav-item" data-page="company">
+      <svg viewBox="0 0 24 24"><path d="M12 7V3H2v18h20V7H12zM6 19H4v-2h2v2zm0-4H4v-2h2v2zm0-4H4V9h2v2zm0-4H4V5h2v2zm4 12H8v-2h2v2zm0-4H8v-2h2v2zm0-4H8V9h2v2zm0-4H8V5h2v2zm10 12h-8v-2h2v-2h-2v-2h2v-2h-2V9h8v10zm-2-8h-2v2h2v-2zm0 4h-2v2h2v-2z"/></svg>
+      <span>Şirket Profili</span>
+    </div>
+    <div class="nav-item active" data-page="dashboard">
+      <svg viewBox="0 0 24 24"><path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></svg>
+      <span>Dashboard</span>
+    </div>
+    <div class="nav-item" data-page="icp">
+      <svg viewBox="0 0 24 24"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
+      <span>ICP Tanımı</span>
+    </div>
+    <div class="nav-item" data-page="pipeline">
+      <svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-2 10H7v-2h10v2z"/></svg>
+      <span>Lead Pipeline</span>
+    </div>
+    <div class="nav-item" data-page="emails">
+      <svg viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/></svg>
+      <span>E-posta Kampanyası</span>
+    </div>
+    <div class="nav-item" data-page="responses">
+      <svg viewBox="0 0 24 24"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-7 12h-2v-2h2v2zm0-4h-2V6h2v4z"/></svg>
+      <span>Yanıt Yönetimi</span>
+    </div>
+    <div class="nav-item" data-page="campaigns">
+      <svg viewBox="0 0 24 24"><path d="M3 14h4v-4H3v4zm0 5h4v-4H3v4zM3 9h4V5H3v4zm5 5h13v-4H8v4zm0 5h13v-4H8v4zM8 5v4h13V5H8z"/></svg>
+      <span>Kampanyalar</span>
+    </div>
+    <div class="nav-item" data-page="agent">
+      <svg viewBox="0 0 24 24"><path d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h4a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-7a3 3 0 0 1 3-3h4V5.73A2 2 0 0 1 12 2zM8.5 11A1.5 1.5 0 1 0 8.5 14a1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM8 16v1.5h8V16H8z"/></svg>
+      <span>Kampanya Ajanı</span>
+    </div>
+    <div class="nav-item" data-page="prospects">
+      <svg viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>
+      <span>Aday Havuzu</span>
+    </div>
+    <div class="nav-item" data-page="history">
+      <svg viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg>
+      <span>Firma Geçmişi</span>
+    </div>
+    <div class="nav-item" data-page="reports">
+      <svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 17H7v-7h2v7zm4 0h-2V7h2v10zm4 0h-2v-4h2v4z"/></svg>
+      <span>Raporlar</span>
+    </div>
+  </nav>
+  <div class="sidebar-footer">
+    AI Lead Gen v2.0
+    <div class="lang-switch" data-no-i18n role="group" aria-label="Dil / Language">
+      <button type="button" data-lang="tr" onclick="I18N.set('tr')" title="Türkçe">TR</button>
+      <button type="button" data-lang="en" onclick="I18N.set('en')" title="English">EN</button>
+    </div>
+    <div id="persist-status" style="margin-top:6px;font-size:13px"></div>
+    <div id="account-box" class="account-box hidden"></div>
+  </div>
+</aside>
+
+<div class="main">
+  <div class="topbar">
+    <h1 id="page-title">Dashboard</h1>
+    <div class="topbar-actions" style="align-items:center">
+      <select id="campaign-selector" class="btn btn-outline">
+        <option value="">Kampanya Seçin...</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="content">
+    <div id="demo-banner" class="notice-warn hidden" style="margin-bottom:16px"><strong>Demo.</strong> Buradaki şirket, kişiler ve yazışmalar örnek veridir; hiçbir mail gönderilmez ve dış servise bağlanılmaz. Her şeyi deneyebilirsiniz: yaptıklarınız yalnızca bu tarayıcıda kalır ve sayfayı yenileyince örnek veriye dönülür.</div>
+
+    <!-- ═══ ŞİRKET PROFİLİ ═══ -->
+    <div id="page-company" class="page">
+      <div id="company-welcome" class="hero hidden">
+        <h2>Hoş geldiniz! Önce şirketinizi tanıyalım</h2>
+        <p>Buraya yazdıklarınız her maile temel olur: AI yalnızca bu bilgileri ve Apollo'dan gelen gerçek verileri kullanır, rakam veya referans uydurmaz. Yıldızlı alanlar zorunlu; gerisini sonra da doldurabilirsiniz.</p>
+      </div>
+      <form id="company-form">
+        <div class="card">
+          <div class="card-header"><h3>Şirket ve marka</h3></div>
+          <div class="card-body">
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="co-name">Şirket adı *</label>
+                <input type="text" id="co-name" placeholder="Örn. Acme Yazılım A.Ş." maxlength="120">
+              </div>
+              <div class="form-group">
+                <label for="co-website">Web sitesi</label>
+                <input type="text" id="co-website" placeholder="acme.com.tr">
+              </div>
+              <div class="form-group">
+                <label>Logo (PNG, JPG veya SVG)</label>
+                <input type="file" id="co-logo-file" accept="image/*" style="display:none" onchange="app.pickLogo(this)">
+                <div class="logo-row">
+                  <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('co-logo-file').click()">Logo yükle</button>
+                  <div id="co-logo-preview" class="logo-preview"></div>
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="co-accent">Marka rengi</label>
+                <input type="color" id="co-accent" value="#1a73e8" class="color-input">
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h3>Ne satıyorsunuz?</h3></div>
+          <div class="card-body">
+            <div class="form-grid">
+              <div class="form-group" style="grid-column:1/-1">
+                <label for="co-offering">Tek cümleyle ne sunuyorsunuz? *</label>
+                <input type="text" id="co-offering" placeholder="Örn. KOBİ'lere bulut tabanlı stok ve sipariş yönetimi yazılımı sunuyoruz" maxlength="300">
+              </div>
+              <div class="form-group" style="grid-column:1/-1">
+                <label for="co-description">Kime, hangi sorunu çözüyorsunuz?</label>
+                <textarea id="co-description" rows="3" placeholder="Örn. 20-500 çalışanlı üretim ve dağıtım firmalarının Excel ile yürüttüğü stok takibini tek ekrana taşıyoruz."></textarea>
+              </div>
+              <div class="form-group">
+                <label for="co-value_props">Öne çıkan faydalar — her satıra bir tane</label>
+                <textarea id="co-value_props" rows="4" placeholder="Kurulum bir haftada tamamlanır&#10;Mevcut muhasebe programıyla entegre çalışır&#10;Türkçe destek ekibi"></textarea>
+              </div>
+              <div class="form-group">
+                <label for="co-proof_points">Kanıtlanmış bilgiler — rakam, referans, sertifika (her satıra bir tane)</label>
+                <textarea id="co-proof_points" rows="4" placeholder="2015'ten beri 400+ müşteri&#10;ISO 27001 sertifikalı"></textarea>
+                <small class="hint">Maillerde yalnızca buradaki rakam ve referanslar kullanılır. Boş bırakırsanız mailde rakam geçmez.</small>
+              </div>
+              <div class="form-group">
+                <label for="co-cta">Maillerin sonunda ne istiyorsunuz?</label>
+                <input type="text" id="co-cta" placeholder="15 dakikalık kısa bir görüşme">
+              </div>
+              <div class="form-group">
+                <label for="co-tone">Üslup</label>
+                <select id="co-tone">
+                  <option value="resmi">Resmî ("Sayın …", "Saygılarımla")</option>
+                  <option value="samimi">Samimi ("Merhaba …", "İyi çalışmalar")</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="co-followup_days">Yanıt gelmezse takip günleri</label>
+                <input type="text" id="co-followup_days" placeholder="3, 7">
+                <small class="hint">İlk mailden kaç gün sonra takip gideceği; en fazla iki takip (ör. "4, 10"). Tek sayı yazarsanız tek takip gider, boş bırakırsanız takip gönderilmez. Bundan sonra üretilen maillerde geçerlidir; her mailin penceresinden o maile özel de değiştirilebilir.</small>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h3>Gönderen ve ekip</h3></div>
+          <div class="card-body">
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="co-sender_name">Gönderen adı (imzada görünür) *</label>
+                <input type="text" id="co-sender_name" placeholder="Ad Soyad" maxlength="80">
+              </div>
+              <div class="form-group">
+                <label for="co-sender_title">Gönderen unvanı</label>
+                <input type="text" id="co-sender_title" placeholder="Örn. İş Geliştirme Müdürü" maxlength="80">
+              </div>
+              <div class="form-group">
+                <label for="co-sending_domain">Gönderim domaini</label>
+                <input type="text" id="co-sending_domain" placeholder="Boşsa web sitesinin domaini gösterilir">
+              </div>
+              <div class="form-group">
+                <label for="co-rep_rule">Yanıtlar temsilcilere nasıl dağıtılsın?</label>
+                <select id="co-rep_rule">
+                  <option value="region">Bölgeye göre (lead'in şehri/adresi)</option>
+                  <option value="sector">Sektöre göre (lead'in sektörü)</option>
+                  <option value="balanced">Eşit dağıt (en az yüklü temsilciye)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="co-notify_email">Yeni yanıt bildirimi gidecek e-posta</label>
+                <input type="text" id="co-notify_email" placeholder="satis@acme.com.tr">
+                <small class="hint">Gmail bağlıyken yeni bir yanıt geldiğinde bu adrese özet mail gider (uygulama kapalıyken de). Birden çok adres virgülle ayrılır; boşsa bildirim gönderilmez.</small>
+              </div>
+              <div class="form-group" style="grid-column:1/-1">
+                <label for="co-reps">Satış temsilcileri — her satıra "Ad Soyad, e-posta, bölge ya da sektör"</label>
+                <textarea id="co-reps" rows="3" placeholder="Ayşe Demir, ayse@acme.com.tr, İstanbul&#10;Mehmet Kaya, mehmet@acme.com.tr, Ankara"></textarea>
+                <small class="hint">Üçüncü alan, yukarıda seçtiğiniz dağıtım kuralına göre bölge ya da sektördür; birden çok değer virgülle yazılabilir (ör. "Tekstil, Perakende"). Eşleşme yoksa yanıt en az yüklü temsilciye, temsilci tanımlı değilse gönderene atanır.</small>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h3>Gönderen kimliği ve ret (her mailin altına eklenir)</h3></div>
+          <div class="card-body">
+            <p class="note" style="margin:0 0 14px">Ticari e-postalarda gönderenin kim olduğu ve alıcının nasıl listeden çıkacağı açıkça yazmalı. Bu bilgiler her mailin altına otomatik eklenir; mail metninden silinemez. Listeden çıkmak isteyenlere hiçbir kampanyada tekrar yazılmaz. Hangi bilgilerin zorunlu olduğunu hukuk danışmanınızla teyit edin.</p>
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="co-legal_name">Ticari unvan</label>
+                <input type="text" id="co-legal_name" placeholder="Boşsa şirket adı kullanılır" maxlength="200">
+              </div>
+              <div class="form-group">
+                <label for="co-registry_no">MERSİS no veya VKN</label>
+                <input type="text" id="co-registry_no" placeholder="Opsiyonel" maxlength="40">
+              </div>
+              <div class="form-group">
+                <label for="co-address">Adres (gerçek gönderim için zorunlu)</label>
+                <input type="text" id="co-address" placeholder="Mahalle, cadde, no, ilçe / il" maxlength="300">
+              </div>
+              <div class="form-group">
+                <label for="co-phone">Telefon</label>
+                <input type="text" id="co-phone" placeholder="Opsiyonel" maxlength="40">
+              </div>
+              <div class="form-group">
+                <label for="co-unsubscribe_label">Çıkış bağlantısının metni</label>
+                <input type="text" id="co-unsubscribe_label" placeholder="Listeden çık" maxlength="60">
+                <small class="hint">Maildeki çıkış bağlantısı bu kelimeye gömülür (ör. "Listeden çık" ya da "Unsubscribe"); alıcı uzun bir adres görmez.</small>
+              </div>
+              <div class="form-group" style="grid-column:1/-1">
+                <label for="co-optout_text">Ret (listeden çıkma) metni</label>
+                <textarea id="co-optout_text" rows="2"></textarea>
+                <small class="hint">Boş bırakırsanız metin kendiliğinden seçilir: maile tek tıkla çıkış bağlantısı eklenebiliyorsa bağlantıyı, eklenemiyorsa "Listeden çıkar" yazarak yanıtlamayı anlatır. Bağlantı her mailin sonuna otomatik eklenir; "Listeden çıkar" yanıtları ve Gmail'in "Aboneliği iptal et" düğmesi de yakalanır.</small>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="btn-group mb-16">
+          <button type="submit" class="btn btn-primary">Şirket Profilini Kaydet</button>
+          <button type="button" class="btn btn-outline" onclick="app.loadCompanyForm()">Değişiklikleri geri al</button>
+        </div>
+      </form>
+      <div class="card" id="factory-reset-card">
+        <div class="card-header"><h3>Uygulamayı tamamen sıfırla</h3></div>
+        <div class="card-body">
+          <p class="note" style="margin:0 0 12px">Şirket Profili, ICP, kampanyalar, leadler ve Gmail bağlantısı silinir, oturum kapanır; uygulama ilk kurulum ekranından başlar. Silinmez etkileşim geçmişi, ret listesi ve günlük gönderim/AI sayaçları korunur. Bu işlem geri alınamaz.</p>
+          <button type="button" class="btn btn-danger btn-sm" onclick="app.factoryReset()">Her şeyi sıfırla</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ DASHBOARD ═══ -->
+    <div id="page-dashboard" class="page active">
+      <div class="hero">
+        <h2 id="hero-title">Bugün hangi firmalara ulaşalım?</h2>
+        <p id="hero-text">ICP'nizi tanımlayın, Apollo'dan gerçek leadleri çekin (eksik e-postalar Lusha'dan tamamlanır), kişiye özel mailleri üretin ve yanıtları doğru temsilciye yönlendirin.</p>
+        <div class="chip-row">
+          <button class="chip chip-primary" onclick="app.navigate('icp')">ICP tanımla</button>
+          <button class="chip" onclick="app.createCampaign()">Yeni kampanya</button>
+          <button class="chip" onclick="app.navigate('pipeline')">Lead pipeline</button>
+          <button class="chip" onclick="app.navigate('emails')">E-posta kampanyası</button>
+          <button class="chip" onclick="app.navigate('reports')">Fırsat hesaplayıcı</button>
+        </div>
+      </div>
+
+      <div class="steps" id="poc-steps">
+        <div class="step" data-step="1"><div class="step-num">1</div><div class="step-label">ICP Tanımı</div></div>
+        <div class="step" data-step="2"><div class="step-num">2</div><div class="step-label">Veri Çekme</div></div>
+        <div class="step" data-step="3"><div class="step-num">3</div><div class="step-label">Çakışma Kontrol</div></div>
+        <div class="step" data-step="4"><div class="step-num">4</div><div class="step-label">AI E-posta</div></div>
+        <div class="step" data-step="5"><div class="step-num">5</div><div class="step-label">Onay & Gönderim</div></div>
+        <div class="step" data-step="6"><div class="step-num">6</div><div class="step-label">Yanıt Takip</div></div>
+      </div>
+
+      <div class="kpi-grid" id="dashboard-kpis">
+        <div class="kpi-card blue"><div class="label">Toplam Lead</div><div class="value" id="kpi-total">0</div></div>
+        <div class="kpi-card green"><div class="label">Gönderilen</div><div class="value" id="kpi-sent">0</div></div>
+        <div class="kpi-card"><div class="label">Ulaşma Oranı</div><div class="value" id="kpi-delivery">-</div><div class="sub" id="sub-delivery">Hedef: %95+</div><div class="progress-bar"><div class="progress-fill green" id="bar-delivery" style="width:0"></div></div></div>
+        <div class="kpi-card"><div class="label" id="lbl-open">Açılma Oranı</div><div class="value" id="kpi-open">-</div><div class="sub" id="sub-open">Hedef: %70+</div><div class="progress-bar"><div class="progress-fill blue" id="bar-open" style="width:0"></div></div></div>
+        <div class="kpi-card"><div class="label">Yanıt Oranı</div><div class="value" id="kpi-reply">-</div><div class="sub" id="sub-reply">Hedef: %2.5+</div><div class="progress-bar"><div class="progress-fill amber" id="bar-reply" style="width:0"></div></div></div>
+        <div class="kpi-card red"><div class="label">Bounce</div><div class="value" id="kpi-bounce">0</div></div>
+      </div>
+
+      <p class="note" id="kpi-note"></p>
+
+      <div class="danger-zone"><button class="link-danger" onclick="app.resetAllData()">Tüm verileri sıfırla</button></div>
+    </div>
+
+    <!-- ═══ ICP ═══ -->
+    <div id="page-icp" class="page">
+      <div class="card">
+        <div class="card-header"><h3>Müşteri Profili (ICP - Ideal Customer Profile) Tanımı</h3></div>
+        <div class="card-body">
+          <form id="icp-form">
+            <div class="form-grid">
+              <div class="form-group">
+                <label>Sektör</label>
+                <input type="text" id="icp-sector" placeholder="Üretim, E-Ticaret, Yazılım...">
+              </div>
+              <div class="form-group">
+                <label>Lokasyon (İl / İlçe)</label>
+                <input type="text" id="icp-location" placeholder="İstanbul">
+              </div>
+              <div class="form-group" id="fg-shipment-min">
+                <label>Min. Aylık Gönderi Hacmi</label>
+                <input type="number" id="icp-shipment-min" placeholder="100">
+              </div>
+              <div class="form-group" id="fg-shipment-max">
+                <label>Max. Aylık Gönderi Hacmi</label>
+                <input type="number" id="icp-shipment-max" placeholder="1000">
+              </div>
+              <div class="form-group">
+                <label>Hedef Karar Verici Unvanları</label>
+                <input type="text" id="icp-titles" placeholder="Genel Müdür, Satın Alma Müdürü...">
+              </div>
+              <div class="form-group">
+                <label id="lbl-carrier">Rakip / Mevcut Tedarikçi</label>
+                <input type="text" id="icp-carrier" placeholder="Opsiyonel">
+              </div>
+              <div class="form-group">
+                <label>Çalışan Sayısı (Min – Max) — Apollo filtresi</label>
+                <div style="display:flex;gap:8px">
+                  <input type="number" id="icp-emp-min" placeholder="Min (örn. 11)" min="1">
+                  <input type="number" id="icp-emp-max" placeholder="Max (örn. 500)" min="1">
+                </div>
+              </div>
+              <div class="form-group">
+                <label>Dışlanacak Sektörler — virgülle ayırın</label>
+                <input type="text" id="icp-excluded" placeholder="Örn. Kamu, Sağlık">
+              </div>
+              <div class="form-group" style="grid-column:1/-1">
+                <label id="lbl-pain">Müşteri Acı Noktaları (Pain Points) — her satır bir acı noktası, maillere dağıtılır</label>
+                <textarea id="icp-pain" rows="3" placeholder="Yüksek maliyet"></textarea>
+              </div>
+            </div>
+            <div class="mt-16 btn-group" style="align-items:center;flex-wrap:wrap">
+              <button type="submit" class="btn btn-primary">ICP Kaydet</button>
+              <button type="button" class="btn btn-outline" onclick="app.loadICP()">Sıfırla</button>
+              <span style="flex:1"></span>
+              <div class="form-group" style="margin:0;min-width:260px"><input type="text" id="icp-campaign-name" placeholder="Yeni kampanya adı (örn. Üretim İstanbul)"></div>
+              <button type="button" class="btn btn-success" onclick="app.createCampaignFromICP()">Kaydet ve Kampanya Oluştur</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>Seçili Kampanyanın ICP'si</h3>
+          <div class="btn-group">
+            <button class="btn btn-outline btn-sm" onclick="app.loadCampaignIcpToForm()">Forma Yükle</button>
+            <button class="btn btn-outline btn-sm" onclick="app.applyFormIcpToCampaign()">Formdaki ICP'yi Bu Kampanyaya Uygula</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="campaign-icp-summary" style="font-size:13px"></div>
+        </div>
+      </div>
+
+
+      <div class="card">
+        <div class="card-header">
+          <h3>Mevcut Müşteri Listesi (Çakışma Kontrolü İçin)</h3>
+          <div class="btn-group">
+            <input type="file" id="customers-csv" accept=".csv,text/csv" style="display:none" onchange="app.importCustomersCsv(this)">
+            <button class="btn btn-outline btn-sm" onclick="document.getElementById('customers-csv').click()">CSV Yükle</button>
+            <button class="btn btn-outline btn-sm hidden" id="crm-customers-btn" onclick="app.importCrmCustomers()" title="HubSpot'ta yaşam döngüsü 'Müşteri' olan firmaları bu listeye ekler; çakışma kontrolü onlara mail gitmesini engeller">HubSpot'tan Müşterileri Çek</button>
+            <button class="btn btn-outline btn-sm" onclick="app.clearCustomers()">Listeyi Temizle</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <p id="customers-note" style="font-size:14px;color:var(--warning);font-weight:500;margin-bottom:8px"></p>
+          <p style="font-size:14px;color:var(--text-secondary);margin-bottom:12px">CSV sütunları: <code>firma, domain</code> (ek olarak <code>sektör, şehir</code>). İlk satır başlık olabilir; ayraç virgül veya noktalı virgül. Yüklenen kayıtlar mevcut listeye eklenir (aynı domain tekrar eklenmez).</p>
+          <div class="table-container">
+            <table>
+              <thead><tr><th>Firma Adı</th><th>Domain</th><th>Sektör</th><th>Şehir</th></tr></thead>
+              <tbody id="existing-customers-table"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>Ret Listesi (bu adreslere hiçbir kampanyada mail gönderilmez)</h3>
+          <span id="suppression-count" class="badge badge-pending"></span>
+        </div>
+        <div class="card-body">
+          <p class="note" style="margin:0 0 12px">"Listeden çıkar" diyen kişiler buraya otomatik eklenir (simülasyon yanıtları hariç). Elinizde mevcut bir ret listesi varsa adresleri aşağıya yapıştırabilirsiniz. Kayıtlar silinmez etkileşim geçmişinde tutulur; "Tüm verileri sıfırla" bu listeyi silmez.</p>
+          <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-bottom:12px">
+            <textarea id="suppression-input" rows="2" style="flex:1;min-width:260px" placeholder="ornek@firma.com, diger@firma.com (virgül, boşluk veya satırla ayırın)"></textarea>
+            <button class="btn btn-outline btn-sm" onclick="app.addSuppressionManual()">Listeye ekle</button>
+          </div>
+          <div class="table-container">
+            <table>
+              <thead><tr><th>E-posta</th><th>Firma</th><th>Kaynak</th><th>Tarih</th><th></th></tr></thead>
+              <tbody id="suppression-table"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ PIPELINE ═══ -->
+    <div id="page-pipeline" class="page">
+      <div class="card">
+        <div class="card-header">
+          <h3>Lead Pipeline</h3>
+          <div class="btn-group" style="align-items:center;gap:8px">
+            <span id="apollo-status-badge" class="badge badge-pending" title="Kontrol ediliyor...">Apollo: Kontrol ediliyor...</span>
+            <input type="number" id="apollo-per-page" value="10" min="1" max="25" style="width:60px" title="Apollo'dan çekilecek kişi sayısı (1-25)">
+            <button class="btn btn-outline btn-sm" onclick="app.fetchApolloLeads()" title="Apollo.io'dan ICP kriterlerine uygun gerçek lead verisi çeker; Apollo'nun bulamadığı e-postalar Lusha'dan tamamlanır (kredi harcar)">Gerçek Veri Çek</button>
+            <button class="link-danger hidden" id="snapshot-btn" style="color:var(--text-secondary)" title="Daha önce Apollo'dan çekilmiş gerçek sonuçları kredi harcamadan yükler" onclick="app.loadApolloSnapshot()">Yedekten yükle</button>
+            <button class="btn btn-outline btn-sm hidden" id="research-btn" onclick="app.researchCompanies()" title="Claude web'de arayarak ICP'nize uyan firmaları bulur (Apollo gerekmez). Firma düzeyinde çalışır; kişiler 'Kişi Bul' ya da CSV ile eklenir. Web araması ayrıca ücretlendirilir.">AI ile Firma Araştır</button>
+            <button class="btn btn-outline btn-sm hidden" id="contacts-btn" onclick="app.findContacts()" title="Kişisi olmayan leadlerin alan adında, ICP'deki hedef unvana en uygun kişiyi Hunter ile bulur (alan adı başına bir Hunter kredisi)">Kişi Bul</button>
+            <button class="btn btn-outline btn-sm hidden" id="lusha-search-btn" onclick="app.fetchLushaLeads()" title="ICP unvanları ve konumuyla Lusha'da kişi arar, e-postaları açar (Lusha kredisi harcar)">Lusha ile Ara</button>
+            <input type="file" id="leads-csv" accept=".csv,text/csv" style="display:none" onchange="app.importLeadsCsv(this)">
+            <button class="btn btn-outline btn-sm" onclick="document.getElementById('leads-csv').click()" title="Sütunlar: firma, e-posta (veya domain), ad, soyad, unvan, sektör, şehir, linkedin. İsteğe bağlı 'kanca' sütunu: kişi hakkında bildiğiniz gerçek bir bilgi, mailin açılış cümlesi olur. Excel'de 'CSV UTF-8' olarak kaydedin.">CSV'den Yükle</button>
+            <button class="btn btn-outline btn-sm" id="verify-btn" onclick="app.verifyEmails()" title="Doğrulanmamış adreslerin alan adının e-posta alıp almadığına bakar (ücretsiz). Posta kutusunu doğrulamaz; onun için Hunter gerekir.">E-postaları Kontrol Et</button>
+            <button class="btn btn-outline btn-sm hidden" id="signals-btn" onclick="app.enrichSignals()" title="CSV ya da Lusha'dan gelen leadleri Apollo'da arar; yeni göreve başlama, çalışan artışı gibi sinyallerden kanca üretir (eşleşen kişi başına Apollo kredisi)">Apollo ile Kanca Ara</button>
+            <button class="btn btn-outline btn-sm hidden" id="hunter-btn" onclick="app.hunterEnrich()" title="Eksik e-postaları domain + ad soyadla bulur, doğrulanmamışları doğrular (Hunter kredisi harcar)">Hunter ile E-posta</button>
+            <button class="btn btn-primary btn-sm" id="sample-btn" onclick="app.generateSampleLeads()">Örnek Veri Çek</button>
+            <button class="btn btn-warning btn-sm" onclick="app.runDomainCheck()">Çakışma Kontrolü Çalıştır</button>
+            <button class="btn btn-success btn-sm" id="go-emails-btn" onclick="app.navigate('emails')" disabled>E-posta Kampanyasına Geç →</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="flex items-center justify-between mb-16" style="gap:12px;flex-wrap:wrap">
+            <div class="btn-group">
+              <button class="btn btn-sm btn-outline filter-btn active" data-filter="">Tümü</button>
+              <button class="btn btn-sm btn-outline filter-btn" data-filter="candidate">Aday</button>
+              <button class="btn btn-sm btn-outline filter-btn" data-filter="email_ready">Mail Hazır</button>
+              <button class="btn btn-sm btn-outline filter-btn" data-filter="sent">Gönderildi</button>
+              <button class="btn btn-sm btn-outline filter-btn" data-filter="opened">Açıldı</button>
+              <button class="btn btn-sm btn-outline filter-btn" data-filter="replied">Yanıt</button>
+              <button class="btn btn-sm btn-outline filter-btn" data-filter="bounced">Bounce</button>
+            </div>
+            <span id="integrations-note" style="font-size:13px;color:var(--text-secondary)"></span>
+            <span id="lead-count" style="font-size:14px;color:var(--text-secondary)"></span>
+          </div>
+          <p id="no-contact-note" class="notice-warn hidden"></p>
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Firma</th><th>Uyum</th><th>Sektör</th><th>Kişi</th><th>E-posta</th><th>Çakışma</th><th>Durum</th><th>İşlem</th>
+                </tr>
+              </thead>
+              <tbody id="leads-table"></tbody>
+            </table>
+          </div>
+          <div id="leads-empty" class="empty-state hidden">
+            <svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-2 10H7v-2h10v2z"/></svg>
+            <h3>Henüz lead yok</h3>
+            <p>Önce bir kampanya oluşturun, ardından "Gerçek Veri Çek" veya "Örnek Veri Çek" butonunu kullanın.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ EMAILS ═══ -->
+    <div id="page-emails" class="page">
+      <div class="card">
+        <div class="card-header">
+          <h3>AI E-posta Kampanyası</h3>
+          <div class="btn-group">
+            <input type="file" id="attachment-file" accept=".pdf,.ppt,.pptx,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg" style="display:none" onchange="app.uploadAttachment(this)">
+            <button class="btn btn-outline btn-sm" onclick="document.getElementById('attachment-file').click()" title="Sunum, vaka analizi gibi bir dosya yükleyin; hangi maile ekleneceğini aşağıdan seçersiniz (PDF, PowerPoint, Word, Excel, görsel; en fazla 5 MB)">Dosya Ekle</button>
+            <span class="info-tip" tabindex="0" aria-label="Dosya ekleme hakkında bilgi" data-tip="Maillerinize sunum ya da vaka analizi gibi bir dosya ekler. Dosyayı yükledikten sonra aşağıda hangi maile ekleneceğini seçersiniz: ilk mail, 1. takip ya da 2. takip. PDF, PowerPoint, Word, Excel ve görsel kabul edilir; dosya başına en fazla 5 MB.">i</span>
+            <button class="btn btn-primary btn-sm" onclick="app.generateEmails()">AI ile Mail Üret</button>
+            <button class="btn btn-success btn-sm" onclick="app.sendEmails()">Onaylananları Gönder</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <p id="ai-status" class="note" style="margin:0 0 8px"></p>
+          <div id="deliverability-box" class="note hidden" style="margin:0 0 8px"></div>
+          <p id="claims-note" class="note" style="margin:0 0 14px"></p>
+          <div id="compose-status" class="compose-progress hidden" role="status" aria-live="polite"></div>
+          <div id="attachments-box" class="note hidden" style="margin:0 0 14px"></div>
+          <div id="email-bulk-bar" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+            <span id="email-selected-count" style="font-size:14px;color:var(--text-secondary);min-width:60px">0 seçili</span>
+            <button class="btn btn-success btn-sm" onclick="app.bulkApprove()">Seçilenleri Onayla</button>
+            <button class="btn btn-danger btn-sm" onclick="app.bulkReject()">Seçilenleri Reddet</button>
+            <button class="btn btn-outline btn-sm" onclick="app.bulkRegenerate()">Seçilenleri Yeniden Üret</button>
+          </div>
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th class="checkbox-cell"><input type="checkbox" id="select-all-emails" onchange="app.toggleAllSelection(this.checked)"></th>
+                  <th>Firma</th><th>Kişi</th><th>Senaryo</th><th>Konu</th><th>Onay</th><th>Durum</th><th>İşlem</th>
+                </tr>
+              </thead>
+              <tbody id="emails-table"></tbody>
+            </table>
+          </div>
+          <div id="emails-empty" class="empty-state hidden">
+            <svg viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z"/></svg>
+            <h3>E-posta içeriği üretilmedi</h3>
+            <p>Önce çakışma kontrolünü yapın, ardından "AI ile Mail Üret" butonuna tıklayın.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ RESPONSES ═══ -->
+    <div id="page-responses" class="page">
+      <div class="card">
+        <div class="card-header">
+          <h3>Yanıt Yönetimi</h3>
+          <div class="btn-group">
+            <button class="btn btn-outline btn-sm hidden" id="gmail-replies-btn" onclick="app.checkGmailReplies()" title="Yanıtlar birkaç dakikada bir kendiliğinden kontrol edilir; beklemeden bakmak için">Şimdi kontrol et</button>
+            <button class="btn btn-warning btn-sm" onclick="app.simulateResponses()">Yanıt Simülasyonu Çalıştır</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <p style="font-size:13px;color:var(--text-secondary);margin-bottom:16px">
+            AI ajanı gelen yanıtları yanıtlamaz. Olumlu/olumsuz her yanıt, AI ajanı tarafından iletilen mail ile birlikte müşteri geri dönüşünü içerecek şekilde satış temsilcisine yönlendirilir.
+            <span id="replies-auto-note"></span>
+          </p>
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr><th>Firma</th><th>Kişi</th><th>Sınıf</th><th>Öncelik</th><th>Yanıt (özet)</th><th>Atanan Temsilci</th><th>Zaman</th><th>İşlem</th></tr>
+              </thead>
+              <tbody id="responses-table"></tbody>
+            </table>
+          </div>
+          <div id="responses-empty" class="empty-state hidden">
+            <svg viewBox="0 0 24 24"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/></svg>
+            <h3>Henüz yanıt yok</h3>
+            <p>E-postaları gönderdikten sonra "Yanıt Simülasyonu Çalıştır" butonunu kullanın.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <details>
+        <summary class="card-header" style="cursor:pointer"><h3>Gmail dışından gelen yanıtı elle ekle (WhatsApp, telefon, LinkedIn…)</h3></summary>
+        <div class="card-body">
+          <p style="font-size:14px;color:var(--text-secondary);margin-bottom:12px">Müşterinin başka bir kanaldan verdiği yanıtı yapıştırın ya da görüşmeyi kısaca not edin; sistem sınıflandırır, önceliklendirir ve satış temsilcisine yönlendirir. AI yanıtı müşteriye göndermez, temsilci için taslak hazırlar.</p>
+          <div class="form-grid">
+            <div class="form-group">
+              <label>Yanıtın geldiği lead</label>
+              <select id="manual-reply-lead"></select>
+            </div>
+            <div class="form-group">
+              <label>Yanıtın geldiği kanal</label>
+              <select id="manual-reply-channel">
+                <option>WhatsApp</option>
+                <option>Telefon</option>
+                <option>LinkedIn</option>
+                <option>E-posta (başka adres)</option>
+                <option>Yüz yüze / toplantı</option>
+                <option>Diğer</option>
+              </select>
+            </div>
+            <div class="form-group" style="grid-column:1/-1">
+              <label>Müşterinin yanıtı ya da görüşme notu</label>
+              <textarea id="manual-reply-text" rows="4" placeholder="Yanıt metnini yapıştırın ya da telefonda söylenenleri yazın..."></textarea>
+            </div>
+          </div>
+          <div class="mt-16"><button class="btn btn-primary btn-sm" onclick="app.addManualReply()">Sınıflandır ve Yönlendir</button></div>
+        </div>
+        </details>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h3>Satış Temsilcileri</h3></div>
+        <div class="card-body">
+          <div class="table-container">
+            <table>
+              <thead><tr><th>İsim</th><th>E-posta</th><th>Bölge / Sektör</th></tr></thead>
+              <tbody id="reps-table"></tbody>
+            </table>
+          </div>
+          <p id="rep-rule-note" class="note" style="margin:12px 0 0"></p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ CAMPAIGNS ═══ -->
+    <div id="page-campaigns" class="page">
+      <div id="cmp-insights" class="cmp-insights"></div>
+      <div class="card">
+        <div class="card-header">
+          <h3>Kampanya Karşılaştırması</h3>
+          <button class="btn btn-outline btn-sm" onclick="app.navigate('icp')">Yeni kampanya</button>
+        </div>
+        <div class="card-body">
+          <p class="note" style="margin:0 0 14px">Uyum, kanca, doğrulanmış e-posta ve çakışma <strong>gerçek</strong> veriden hesaplanır. "sim." işaretli sütunlar gerçek gönderim bağlanana kadar simülasyondur; karşılaştırmada bunlara dayanmayın.</p>
+          <div class="table-container">
+            <table>
+              <thead><tr>
+                <th>Kampanya</th><th>Lead</th><th>Ort. uyum</th><th>Kanca</th><th>Doğrulanmış e-posta</th><th>Çakışma</th><th>Mail hazır / onaylı</th>
+                <th class="sim-col" title="Gmail'den gerçek gönderim varsa yalnızca o sayılır; yoksa simülasyon">Gönderim → yanıt</th>
+              </tr></thead>
+              <tbody id="cmp-table"></tbody>
+            </table>
+          </div>
+          <div id="cmp-empty" class="empty-state hidden">
+            <h3>Henüz kampanya yok</h3>
+            <p>ICP Tanımı sayfasından "Kaydet ve Kampanya Oluştur" ile ilk kampanyanızı açın.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ FİRMA GEÇMİŞİ ═══ -->
+    <div id="page-history" class="page">
+      <div class="card hidden" id="history-detail">
+        <div class="card-header">
+          <h3 id="history-detail-title"></h3>
+          <div class="btn-group">
+            <button class="btn btn-outline btn-sm" onclick="app.exportHistoryCsv(app._historySelected)">Bu firmayı CSV indir</button>
+            <button class="btn btn-outline btn-sm" onclick="app.closeCompanyHistory()">Kapat</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <h4 style="margin:0 0 8px">Kişiler</h4>
+          <div class="table-container" style="margin-bottom:20px">
+            <table>
+              <thead><tr><th>Kişi</th><th>E-posta</th><th>Olay</th><th>Son etkileşim</th><th>Durum</th><th></th></tr></thead>
+              <tbody id="history-contacts"></tbody>
+            </table>
+          </div>
+          <h4 style="margin:0 0 8px">Zaman çizelgesi</h4>
+          <ul id="history-timeline" class="hist-list"></ul>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>Firma Geçmişi</h3>
+          <button class="btn btn-outline btn-sm" onclick="app.exportHistoryCsv()">Tümünü CSV indir</button>
+        </div>
+        <div class="card-body">
+          <p class="note" style="margin:0 0 14px">Tüm kampanyalardaki yazışmalar firmaya bağlı ve <strong>silinemez</strong> şekilde saklanır. "Tüm verileri sıfırla" bu geçmişi etkilemez; bir kişi şirketten ayrılsa da firmayla olan geçmiş burada kalır.</p>
+          <div id="history-offline" class="note hidden" style="color:#b45309">Firma geçmişi için Node sunucusunun çalışıyor olması gerekir (npm start).</div>
+          <div class="form-group mb-16" style="max-width:360px">
+            <input type="search" id="history-search" placeholder="Firma veya domain ara…" oninput="app.filterHistory(this.value)">
+          </div>
+          <div class="table-container">
+            <table>
+              <thead><tr><th>Firma</th><th>Kişi</th><th>Kampanya</th><th>Gönderilen</th><th>Yanıt</th><th>Son etkileşim</th><th></th></tr></thead>
+              <tbody id="history-table"></tbody>
+            </table>
+          </div>
+          <div id="history-empty" class="empty-state hidden">
+            <h3>Henüz kayıtlı etkileşim yok</h3>
+            <p>Onaylanan, gönderilen ve yanıtlanan mailler burada firma bazında birikir.</p>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ═══ ADAY HAVUZU (kurumsal müşteri bulma PoC'si) ═══ -->
+    <div id="page-agent" class="page">
+      <div class="card">
+        <div class="card-header"><h3>Kampanya Ajanı</h3></div>
+        <div class="card-body">
+          <p class="note" style="margin:0 0 12px">Hedefi bir cümleyle yazın; ajan firmaları araştırır, sonuç zayıfsa yaklaşımını değiştirir, karar vericileri bulur ve size gerekçeli bir liste getirir. Ajan mail göndermez ve kayıt oluşturmaz: listeyi siz pipeline'a eklersiniz, her maili siz onaylarsınız. Kişilerin adı ve e-postası modele gönderilmez.</p>
+          <p id="agent-note" class="notice-warn hidden"></p>
+          <div class="form-group"><label>Hedef</label><textarea id="agent-goal" rows="2" placeholder="Örn. İstanbul'da kendi deposunu işleten orta ölçekli e-ticaret firmalarının operasyon müdürlerine ulaş"></textarea></div>
+          <div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap">
+            <div class="form-group" style="margin:0"><label>Kaç firma</label><input type="number" id="agent-target" min="3" max="15" value="8" style="width:110px"></div>
+            <button class="btn btn-primary" id="agent-start" onclick="app.startAgent()">Ajanı başlat</button>
+            <button class="btn btn-outline hidden" id="agent-stop" onclick="app.stopAgent()">Durdur</button>
+            <button class="btn btn-outline hidden" id="agent-resume" onclick="app.resumeAgent()">Devam ettir</button>
+          </div>
+        </div>
+      </div>
+      <div class="card hidden" id="agent-run-card">
+        <div class="card-header"><h3 id="agent-run-title">Çalıştırma</h3><span id="agent-run-status"></span></div>
+        <div class="card-body">
+          <div id="agent-budget" class="note" style="margin:0 0 12px"></div>
+          <div id="agent-steps"></div>
+          <div id="agent-result" style="margin-top:16px"></div>
+        </div>
+      </div>
+      <div class="card hidden" id="agent-memory-card">
+        <div class="card-header"><h3>Ajanın bu kampanyadan öğrendikleri</h3></div>
+        <div class="card-body">
+          <div class="note" style="margin-bottom:12px">Ajan sonraki çalıştırmada aşağıdakileri görür: sizin notunuz ve daha önce önerdiği firmalardan hangilerini pipeline'a eklediğiniz, hangilerini eklemediğiniz. Yalnızca firma bilgisi tutulur; kişi adı ve e-postası tutulmaz.</div>
+          <label for="agent-memory-note" style="display:block;margin-bottom:6px">Ajana notunuz</label>
+          <textarea id="agent-memory-note" rows="2" maxlength="1000" style="width:100%;box-sizing:border-box" placeholder="Örn. 500 çalışandan büyük firmaları getirme; kendi deposu olmayanları ele."></textarea>
+          <div style="display:flex;gap:8px;margin:8px 0 16px">
+            <button class="btn btn-sm btn-primary" id="agent-memory-save" onclick="app.saveAgentMemoryNote()">Notu kaydet</button>
+            <button class="btn btn-sm btn-outline" id="agent-memory-clear" onclick="app.clearAgentMemory()">Hafızayı temizle</button>
+          </div>
+          <div id="agent-memory-runs"></div>
+        </div>
+      </div>
+      <div class="card hidden" id="agent-history-card">
+        <div class="card-header"><h3>Önceki çalıştırmalar</h3></div>
+        <div class="card-body"><div id="agent-history"></div></div>
+      </div>
+    </div>
+
+    <div id="page-prospects" class="page">
+      <div class="card">
+        <div class="card-header">
+          <h3>Aday Havuzu</h3>
+          <div class="btn-group">
+            <button class="btn btn-outline btn-sm" onclick="app.seedProspects()" title="Sentetik (uydurma) pazar verisinden aday üretir. Mevcut adaylar ve kararlar silinir.">Sentetik veriyle doldur</button>
+            <a class="btn btn-outline btn-sm" id="prospects-export" href="/api/potential/export.csv?profile=main" title="Adayları CRM'e içe aktarılabilecek bir CSV olarak indirir">CSV indir</a>
+          </div>
+        </div>
+        <div class="card-body">
+          <p class="note" style="margin:0 0 10px">Satın alma potansiyeline göre skorlanmış kurumsal adaylar. Adaylar firma düzeyindedir; buradan mail gönderilmez. Satış temsilcisi her adayı "görüşmeye değer" ya da "değmez" diye işaretler; ölçütler bu kararlardan hesaplanır.</p>
+          <p id="prospects-note" class="notice-warn hidden"></p>
+          <div id="prospects-metrics" class="apollo-summary-grid" style="margin:0 0 10px"></div>
+          <div id="prospects-breakdown" class="note" style="margin:0 0 14px"></div>
+          <details style="margin:0 0 14px">
+            <summary style="cursor:pointer;font-size:14px">Karşılaştırma tabanı (bugünkü yöntem)</summary>
+            <div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-top:10px">
+              <div class="form-group" style="margin:0"><label>Bugünkü kabul oranı (%)</label><input type="number" id="prospects-base-rate" min="0" max="100" style="width:140px"></div>
+              <div class="form-group" style="margin:0"><label>Aday başına süre (dakika)</label><input type="number" id="prospects-base-min" min="0" style="width:140px"></div>
+              <button class="btn btn-outline btn-sm" onclick="app.saveProspectBaseline()">Kaydet</button>
+              <span class="note" style="margin:0">Müşteriden alınan gerçek değerleri girin; girilmezse karşılaştırma gösterilmez.</span>
+            </div>
+          </details>
+          <div class="btn-group" style="margin-bottom:12px" id="prospects-filters"></div>
+          <div class="table-container">
+            <table>
+              <thead><tr><th>#</th><th>İşletme</th><th>Segment</th><th>Öncelik</th><th>Skor</th><th>Beklenen yıllık hacim</th><th>Temsilci</th><th>Karar</th></tr></thead>
+              <tbody id="prospects-table"></tbody>
+            </table>
+          </div>
+          <div id="prospects-empty" class="empty-state hidden">
+            <svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-2 10H7v-2h10v2z"/></svg>
+            <h3>Henüz aday yok</h3>
+            <p>Akışı görmek için "Sentetik veriyle doldur" düğmesini kullanın. Gerçek adaylar, müşteri verisi bağlandığında burada listelenir.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ REPORTS ═══ -->
+    <div id="page-reports" class="page">
+      <div class="card" id="calc-card">
+        <div class="card-header">
+          <h3>Fırsat Hesaplayıcı</h3>
+          <div class="btn-group" style="align-items:center">
+            <span class="note" style="margin:0">Varsayımlara dayalıdır — değerleri kaydırarak değiştirin</span>
+            <button class="btn btn-outline btn-sm" onclick="app.resetCalculator()">Kampanyadan al</button>
+          </div>
+        </div>
+        <div class="card-body calc-grid">
+          <div id="calc-inputs" class="calc-inputs"></div>
+          <div>
+            <div id="calc-stats" class="calc-stats"></div>
+            <div id="calc-funnel" class="calc-funnel"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>Başarı Kriterleri Karşılaştırması</h3>
+        </div>
+        <div class="card-body">
+          <div class="table-container">
+            <table>
+              <thead><tr><th>Metrik</th><th>Hedef</th><th>Gerçekleşen</th><th>Durum</th></tr></thead>
+              <tbody id="criteria-table"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>Detaylı Rapor</h3>
+          <button class="btn btn-outline btn-sm" onclick="app.exportReport()">CSV İndir</button>
+        </div>
+        <div class="card-body">
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Firma Adı</th><th>Domain</th><th>Sektör / Potansiyel</th><th>Adres</th>
+                  <th>Kişi</th><th>Unvan</th><th>E-posta</th><th>Doğrulama</th>
+                  <th>Kaynak</th><th>Gönderim Domain</th><th>Senaryo</th><th>Mail Konusu</th>
+                  <th>Durum</th><th>Gönderim Zamanı</th><th>Etkileşim Zamanı</th><th>Temsilci</th>
+                </tr>
+              </thead>
+              <tbody id="report-table"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Email Preview Modal -->
+<div id="email-modal" class="modal-overlay hidden">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>E-posta Önizleme & Düzenleme</h3>
+      <button class="modal-close" onclick="app.closeModal()">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div id="modal-hook" style="font-size:14px;line-height:1.5;padding:8px 10px;border-radius:6px;background:#f1f5f9;margin-bottom:12px"></div>
+      <div class="form-group mb-16">
+        <label>Alıcı</label>
+        <input type="text" id="modal-recipient" disabled>
+      </div>
+      <div class="form-group mb-16">
+        <label>Senaryo</label>
+        <select id="modal-scenario-select" onchange="app.changeScenarioFromModal(this.value)" title="Seçilen senaryoyla mail yeniden yazılır; konu ve metinde yaptığınız elle düzenlemeler kaybolur"></select>
+      </div>
+      <div class="form-group mb-16">
+        <label>Konu</label>
+        <input type="text" id="modal-subject">
+      </div>
+      <div class="form-group mb-16">
+        <label>Mail İçeriği</label>
+        <textarea id="modal-body-text" rows="12" style="font-family:Georgia,serif;line-height:1.7"></textarea>
+      </div>
+      <div class="form-group mb-16">
+        <label style="display:flex;gap:8px;align-items:center;margin-bottom:2px"><input type="checkbox" id="modal-followups-on" style="width:auto;margin:0"> Yanıt gelmezse takip mailleri gönder</label>
+        <div style="font-size:13px;color:var(--text-secondary)">Aynı konuşmada, hafta içi 09:00–18:00 arasında gider; yanıt, bounce veya listeden çıkma gelirse kendiliğinden durur.</div>
+        <div id="modal-followups"></div>
+        <div id="modal-seq-status"></div>
+        <div id="modal-attachments" style="margin-top:8px;font-size:14px"></div>
+      </div>
+      <div style="font-size:14px;color:var(--text-secondary)">
+        <strong>Gönderim Domain:</strong> <span id="modal-domain"></span><span id="modal-scenario"></span>
+        <div id="modal-engine" style="margin-top:6px"></div>
+      </div>
+      <div class="form-group mt-16" style="margin-bottom:0">
+        <label>Gönderimde otomatik eklenecek alt bilgi <span style="font-weight:400;color:var(--text-secondary)">— Şirket Profili'nden değişir</span></label>
+        <pre id="modal-footer" class="mail-footer"></pre>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-danger btn-sm" onclick="app.rejectEmail()">Reddet</button>
+      <button class="btn btn-outline btn-sm" onclick="app.regenerateFromModal()">Yeniden Üret</button>
+      <button class="btn btn-outline btn-sm hidden" id="test-send-btn" onclick="app.testSendEmail()">Kendime test gönder</button>
+      <button class="btn btn-outline btn-sm" onclick="app.closeModal()">İptal</button>
+      <button class="btn btn-success" onclick="app.approveEmail()">Onayla & Kaydet</button>
+    </div>
+  </div>
+</div>
+
+<!-- Apollo Progress Modal -->
+<div id="apollo-modal" class="modal-overlay hidden">
+  <div class="modal" style="max-width:640px">
+    <div class="modal-header"><h3 id="apollo-modal-title">Gerçek leadler çekiliyor</h3></div>
+    <div class="modal-body">
+      <ol id="apollo-steps" class="pstep-list"></ol>
+      <div id="apollo-summary"></div>
+    </div>
+    <div class="modal-footer" id="apollo-footer"></div>
+  </div>
+</div>
+
+<!-- Lead Detail Modal -->
+<div id="research-modal" class="modal-overlay hidden">
+  <div class="modal" style="max-width:920px">
+    <div class="modal-header">
+      <h3>AI Firma Araştırması</h3>
+      <button class="modal-close" onclick="document.getElementById('research-modal').classList.add('hidden')">&times;</button>
+    </div>
+    <div class="modal-body" id="research-modal-body" style="font-size:14px"></div>
+    <div class="modal-footer">
+      <button class="btn btn-outline btn-sm" onclick="document.getElementById('research-modal').classList.add('hidden')">Kapat</button>
+      <button class="btn btn-success" onclick="app.addResearchLeads()">Seçilenleri pipeline'a ekle</button>
+    </div>
+  </div>
+</div>
+
+<div id="lead-modal" class="modal-overlay hidden">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="lead-modal-title">Lead Detayı</h3>
+      <button class="modal-close" onclick="document.getElementById('lead-modal').classList.add('hidden')">&times;</button>
+    </div>
+    <div class="modal-body" id="lead-modal-body" style="font-size:13px"></div>
+  </div>
+</div>
+
+<!-- Reply Detail Modal -->
+<div id="reply-modal" class="modal-overlay hidden">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="reply-modal-title">Yanıt Detayı</h3>
+      <button class="modal-close" onclick="document.getElementById('reply-modal').classList.add('hidden')">&times;</button>
+    </div>
+    <div class="modal-body" id="reply-modal-body" style="font-size:13px"></div>
+  </div>
+</div>
+
+<!-- Campaign Modal -->
+<div id="campaign-modal" class="modal-overlay hidden">
+  <div class="modal" style="max-width:400px">
+    <div class="modal-header">
+      <h3>Yeni Kampanya</h3>
+      <button class="modal-close" onclick="document.getElementById('campaign-modal').classList.add('hidden')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label>Kampanya Adı</label>
+        <input type="text" id="campaign-name" placeholder="POC Oturumu - Tekstil İstanbul">
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline btn-sm" onclick="document.getElementById('campaign-modal').classList.add('hidden')">İptal</button>
+      <button class="btn btn-primary" onclick="app.saveCampaign()">Oluştur</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-container" id="toast-container"></div>
+
+<script src="rules.js"></script>
+<script src="profiles.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

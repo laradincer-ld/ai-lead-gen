@@ -1108,6 +1108,8 @@ const APOLLO_TITLE_TR_TO_EN = {
   'operasyon müdürü': 'operations manager', 'operasyon yöneticisi': 'operations manager',
   'operasyon sorumlusu': 'operations specialist', 'operasyon direktörü': 'operations director',
   'lojistik müdürü': 'logistics manager', 'lojistik yöneticisi': 'logistics manager',
+  'depo müdürü': 'warehouse manager', 'depo sorumlusu': 'warehouse supervisor', 'tedarik zinciri müdürü': 'supply chain manager',
+  'satın alma müdürü': 'procurement manager',
   'genel müdür yardımcısı': 'deputy general manager',
   'bt direktörü': 'it director', 'bt müdürü': 'it manager', 'veri direktörü': 'head of data', 'veri lideri': 'head of data',
   'dijital dönüşüm direktörü': 'director of digital transformation', 'dwh müdürü': 'data warehouse manager'
@@ -1710,13 +1712,15 @@ app.post('/api/leads/map-columns', wrap(async (req, res) => {
 // ── Firmadan kişiye: Hunter alan adı araması ──
 // Kişisi olmayan leadlerin (ör. araştırmayla bulunan firmalar) alan adında, ICP'deki hedef unvanlara en uygun kişiyi
 // bulur. Alan adı başına bir Hunter kredisi harcar; en fazla 15 alan adı.
+const SENIORITY = /mudur|direktor|yonetici|baskan|manager|director|head|chief|vp|ceo|coo|cfo|cto|kurucu|founder|owner|genel|uzman|specialist|sorumlu|supervisor|lead|sef/;
 function titleScore(title, targets) {
   const t = foldTr(title);
   if (!t) return 0;
   if (targets.some((x) => x && t.includes(x))) return 3;                                      // hedef unvanın kendisi
-  const stems = targets.flatMap((x) => x.split(/\s+/)).filter((w) => w.length >= 4);
+  // Alan kelimeleri: hedef unvandaki seviye kelimeleri ("müdür", "manager") alan sayılmaz; yoksa her müdür uyumlu çıkar.
+  const stems = targets.flatMap((x) => x.split(/\s+/)).filter((w) => w.length >= 4 && !SENIORITY.test(w));
   const area = stems.some((w) => t.includes(w));                                               // aynı alan (ör. "operasyon")
-  const senior = /mudur|direktor|yonetici|baskan|manager|director|head|chief|vp|ceo|coo|cfo|cto|kurucu|founder|owner|genel/.test(t);
+  const senior = SENIORITY.test(t);
   return (area ? 1.5 : 0) + (senior ? 1 : 0);
 }
 // Hedef unvanlar hem Türkçe hem (biliniyorsa) İngilizce karşılığıyla aranır; Hunter unvanları çoğunlukla İngilizce döner.
@@ -1728,8 +1732,9 @@ function contactTitleVariants(titles) {
 // uyumuna, sonra doğrulama durumuna göre sıralanır. Kullanılabilir kişi yoksa null.
 function rankContacts(people, titleVariants, suppressed) {
   const usable = (people || []).filter((p) => EMAIL_RE.test(p.email) && p.email_verified !== 'invalid' && !suppressed.has(p.email));
-  const ranked = usable.map((p) => ({ p, score: titleScore(p.title, titleVariants) + (p.email_verified === 'valid' ? 0.5 : 0) })).sort((a, b) => b.score - a.score);
-  return ranked.length ? { person: ranked[0].p, title_match: ranked[0].score >= 1.5, others: ranked.length - 1 } : null;
+  // Doğrulanmış adres sıralamada öne geçirir ama unvan uyumu sayılmaz: uyum yalnızca unvandan hesaplanır.
+  const ranked = usable.map((p) => { const fit = titleScore(p.title, titleVariants); return { p, fit, score: fit + (p.email_verified === 'valid' ? 0.5 : 0) }; }).sort((a, b) => b.score - a.score);
+  return ranked.length ? { person: ranked[0].p, title_match: ranked[0].fit >= 1.5, others: ranked.length - 1 } : null;
 }
 app.post('/api/leads/find-contacts', wrap(async (req, res) => {
   if (!hunter.isConfigured()) return res.status(400).json({ error: 'HUNTER_API_KEY .env içinde tanımlı değil', code: 'HUNTER_NOT_CONFIGURED' });

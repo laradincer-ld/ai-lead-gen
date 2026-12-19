@@ -102,7 +102,9 @@ describe('firmadan kişiye: Hunter alan adı araması', () => {
         person('cikan@alfa.example', 'Operasyon Müdürü', 'valid')
       ] },
       'beta.example': { emails: [person('satis@beta.example', 'Sales Intern', 'valid', 'Can', 'Demir')] },
-      'bos.example': { emails: [] }
+      'bos.example': { emails: [] },
+      'gama.example': { emails: [person('muhasebe@gama.example', 'Accounting Manager', 'valid'), person('satinalma@gama.example', 'Buying and Production Planning Manager', 'valid')] },
+      'delta.example': { emails: [person('depo@delta.example', 'Warehouse Supervisor', 'accept_all')] }
     });
     await c.post('/api/history', { events: [{ profile_id: 'main', company_key: 'd:alfa.example', contact_email: 'cikan@alfa.example', event_type: 'opt_out', occurred_at: new Date().toISOString(), dedupe_key: 'opt:1' }] });
   });
@@ -119,6 +121,16 @@ describe('firmadan kişiye: Hunter alan adı araması', () => {
     assert.deepEqual([bos.found, yok.found], [false, false]);
     const asked = (await s.world('get', 'hunter.calls')).map((x) => x.query.domain);
     assert.deepEqual(asked, ['alfa.example', 'beta.example', 'bos.example'], 'alan adı olmayan lead için kredi harcanmaz');
+  });
+
+  // Gerçek denemede görüldü: "Accounting Manager" yalnızca "Manager" kelimesi ve doğrulanmış adresi yüzünden uyumlu sayılıyordu.
+  it('unvan uyumu alan kelimesine bakar: yalnızca "müdür/manager" ortaklığı ya da doğrulanmış adres uyum saymaz', async () => {
+    const r = await c.post('/api/leads/find-contacts', { titles: 'Operasyon Müdürü, Lojistik Müdürü, Depo Müdürü', leads: [
+      { id: 1, company_domain: 'gama.example' }, { id: 2, company_domain: 'delta.example' }, { id: 3, company_domain: 'alfa.example' }] });
+    const [gama, delta, alfa] = r.data.results;
+    assert.deepEqual([gama.found, gama.title_match], [true, false], 'başka alandaki müdür uyumlu sayılmaz');
+    assert.deepEqual([delta.found, delta.title_match], [true, true], 'aynı alandaki (depo) kişi, seviyesi farklı olsa da uyumludur');
+    assert.equal(alfa.title_match, true);
   });
 
   it('anahtar geçersizse o ana kadarki sonuçlarla durur', async () => {

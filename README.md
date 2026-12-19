@@ -105,7 +105,7 @@ English is interface and demo only. The prompts, the rule-based reply classifier
 
 ## What is real and what is not
 
-- Verified against real services: Google sign-in, Gmail sending and reply reading in test mode, Claude email generation, web research (one run, five companies, all real and source-verified), the campaign agent with Claude and Hunter (one run).
+- Verified against real services: Google sign-in, Gmail sending and reply reading in test mode, Claude email generation, web research (one run, five companies, all real and source-verified), the campaign agent with Claude and Hunter (two runs, the second with campaign memory).
 - Covered only by fake services so far: follow-up sequences on real Gmail, the mailbox pool with several real accounts, handoff, HubSpot, Lusha, the Vertex AI providers.
 - Simulated by design: opens, bounces and replies when Gmail is not connected, everything in the demo, and all data in the prospect pool. None of it is presented as a result.
 

@@ -18,7 +18,7 @@ Three parts are worth describing in more detail.
 
 **Reply handling.** A background job reads replies from Gmail, classifies them into seven classes, assigns a rep by region, sector or load, drafts an answer, sets a reminder for "get back to me in spring", extracts the referred person from "this is not my area, write to X", and opens a CRM deal for warm replies. The user sees a prioritised list instead of an inbox.
 
-**The campaign agent.** The user writes a goal in one sentence. Claude then works with three tools: research companies on the web, look up contacts for the companies it found, and finish with a reasoned list. In the one real run so far it noticed that its first research returned weak results and changed the focus on its own. It has no tool for sending or saving, so the worst it can do is suggest a bad list.
+**The campaign agent.** The user writes a goal in one sentence. Claude then works with three tools: research companies on the web, look up contacts for the companies it found, and finish with a reasoned list. In its first real run it noticed that its first research returned weak results and changed the focus on its own; in the second it started from what the user had accepted and rejected the time before. It has no tool for sending or saving, so the worst it can do is suggest a bad list.
 
 **The prospect pool.** A separate module that learns from order history which kinds of businesses buy, scores new ones from 0 to 100 and explains each score. It currently runs on synthetic data and is labelled that way everywhere it appears.
 
@@ -43,22 +43,24 @@ Three parts are worth describing in more detail.
 ## What I measured
 
 - Web research, one real run: five companies requested, four searches, 58 seconds, roughly 71 thousand input and 5 thousand output tokens (about 0.40 USD). All five companies were real and their sources verified.
-- Campaign agent, one real run with Claude and Hunter: four turns, two research calls, 245 seconds. Research mostly found companies through job listings, eight of nine came back without a domain, and a contact was found at only one.
+- Campaign agent, first real run with Claude and Hunter: four turns, two research calls, 245 seconds. Research mostly found companies through job listings, eight of nine came back without a domain, and a contact was found at only one.
+- Campaign agent, second real run on the same goal with campaign memory (one earlier decision: one company accepted, two rejected, plus a user note about company size): five turns, two research calls, three contact lookups, 128 seconds. The agent opened by citing the earlier decision and narrowed its research to companies like the accepted one. All four companies it found had verified sources, three came with a domain, and it did not bring back any company from the first run. Contacts were found at two, neither with a target title.
 - Real Claude email generation on sample leads: thirteen calls, no invented facts beyond the company profile.
 
-These are single runs, not benchmarks. I have no reply-rate numbers, because no campaign has been sent to real prospects; opens and replies in the demo are simulated.
+These are single runs, not benchmarks. The second agent run was better than the first, but I did not run the same goal with and without memory side by side, so I cannot say how much of the difference memory explains. I have no reply-rate numbers, because no campaign has been sent to real prospects; opens and replies in the demo are simulated.
 
 ## What did not work, and what I changed
 
 - **Contact data is the bottleneck, not writing.** For mid-sized Turkish companies, contact lookup returned zero or one person per domain. The agent now recommends such a company without a contact and says so, instead of dropping it or guessing.
 - **Name-based domain lookup returns look-alikes.** Searching a provider by company name returned a different company with a similar name. A returned domain is now accepted only when the organisation name matches, and it is shown with a warning.
+- **The title matcher agreed too easily.** In the second real run the lookup tool marked an accounting manager as a match for "operations manager": the shared word "manager" and a verified address were enough. The agent noticed and said so in its summary, which is the only reason I saw it. Matching now looks at the functional area only, and there is a test for that case.
 - **Rule-based classification is brittle.** Substring rules misread ordinary sentences as auto-replies. Claude classifies real replies now; the rules remain as a fallback and always win for "unsubscribe".
 - **Too much logic started in the browser.** Scoring, the generation flow and the overlap check still run client-side. Reply handling has been moved to the server; the rest is the next step before the product can serve more than one company.
 
 ## What I would do next
 
 1. Send one small real campaign and measure positive-reply rate per hook type.
-2. Run the agent a second time on the same goal to see whether campaign memory improves the list.
+2. Run the same goal with and without campaign memory side by side, to measure what memory actually adds.
 3. Support English email generation end to end (prompts, classifier rules, opt-out check).
 4. Move the remaining rules to the server and make the data model multi-tenant.
 

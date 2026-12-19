@@ -148,5 +148,113 @@ function applyReply(lead, reply, ctx) {
   return { category, counted: true, meta, hot: category === 'interested' || category === 'info' };
 }
 
-return { fold, SECTOR_SYN, REPLY_RULES, REPLY_META, classifyReply, repsFromText, ANADOLU_AREAS, AVRUPA_AREAS, assignRepFor, applyReply };
+// ── Gönderim havuzu ──
+// Metriklerin sayıldığı havuz: Gmail'den gerçek gönderim varsa yalnızca gerçek gönderimler ve gerçek yanıtlar sayılır
+// (simülasyon karışmaz); yoksa simülasyon sayılır ve `mode` bunu söyler. Dashboard metrikleri, huni, kırılım ve
+// yanıtlardan öğrenme aynı havuzu kullanır: sayma kuralını yalnızca burada değiştir.
+function sendPool(leads) {
+  const isSent = l => ['sent', 'opened', 'replied', 'bounced'].includes(l.status);
+  const real = leads.filter(l => isSent(l) && l.send_mode);
+  const mode = real.length ? 'real' : leads.some(isSent) ? 'sim' : 'none';
+  const pool = mode === 'real' ? real : leads.filter(isSent);
+  const isReply = l => l.status === 'replied' && (mode !== 'real' || Boolean(l.reply && l.reply.source !== 'simulation'));
+  const isPositive = l => isReply(l) && Boolean(l.reply && ['interested', 'info'].includes(l.reply.category));
+  const isNegative = l => isReply(l) && Boolean(l.reply && ['not_interested', 'unsubscribe'].includes(l.reply.category));
+  return { mode, real, pool, isReply, isPositive, isNegative };
+}
+
+// ── Yanıtlardan öğrenme ──
+// Gönderim sonuçlarını firma düzeyinde gruplar (sektör, unvan, çalışan sayısı aralığı, kanca) ve her grubun ICP'de olup
+// olmadığını işaretler. Çıktıda kişi adı, e-posta, firma adı ya da yanıt metni yoktur: bu tablo modele gidebilir.
+const LEARN_MIN_SAMPLE = 5;
+const SIZE_BANDS = [[1, 50, '1–50 çalışan'], [51, 200, '51–200 çalışan'], [201, 500, '201–500 çalışan'], [501, Infinity, '500+ çalışan']];
+const HOOK_NAMES = { new_role: 'Yeni göreve başlama', growth: 'Çalışan artışı', locations: 'Çok lokasyonlu yapı', ecommerce: 'E-ticaret faaliyeti', custom: 'Kullanıcının notu' };
+const listOf = text => String(text || '').split(/[,;\n]/).map(x => x.trim()).filter(Boolean);
+const matches = (a, b) => { const x = fold(a), y = fold(b); return Boolean(x && y && (x.includes(y) || y.includes(x))); };
+const inList = (list, value) => list.some(x => matches(x, value));
+// Etiket dış veriden gelir (Apollo, CSV): kısaltılır ve satır sonları atılır.
+const cleanLabel = s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+
+function replyOutcomes(leads, icp) {
+  const { mode, pool, isReply, isPositive, isNegative } = sendPool(leads || []);
+  const p = icp || {};
+  const sectors = listOf(p.sector), excluded = listOf(p.excluded_sectors), titles = listOf(p.target_titles);
+  const min = Number(p.employee_min) || null, max = Number(p.employee_max) || null;
+  const dims = {
+    sector: l => { const label = cleanLabel(l.sector); return label && { label, in_icp: sectors.length ? inList(sectors, label) : null, excluded: inList(excluded, label) }; },
+    title: l => { const label = cleanLabel(l.title); return label && { label, in_icp: titles.length ? inList(titles, label) : null }; },
+    size: l => {
+      const n = Number(l.employee_count);
+      const band = n > 0 && SIZE_BANDS.find(b => n >= b[0] && n <= b[1]);
+      return band && { label: band[2], in_icp: min || max ? band[1] >= (min || 1) && band[0] <= (max || Infinity) : null };
+    },
+    hook: l => ({ label: l.hook ? HOOK_NAMES[l.hook.type] || 'Diğer kanca' : 'Kanca yok', in_icp: null })
+  };
+  const total = { delivered: 0, replied: 0, positive: 0, negative: 0 };
+  const groups = new Map();
+  for (const l of pool) {
+    if (l.status === 'bounced') continue;
+    const add = g => { g.delivered++; if (isReply(l)) g.replied++; if (isPositive(l)) g.positive++; if (isNegative(l)) g.negative++; };
+    add(total);
+    for (const dim of Object.keys(dims)) {
+      const found = dims[dim](l);
+      if (!found) continue;
+      const id = `${dim}:${fold(found.label)}`;
+      if (!groups.has(id)) groups.set(id, { dim, label: found.label, in_icp: found.in_icp, excluded: Boolean(found.excluded), delivered: 0, replied: 0, positive: 0, negative: 0 });
+      add(groups.get(id));
+    }
+  }
+  const order = ['sector', 'title', 'size', 'hook'];
+  const KEY_PREFIX = { sector: 's', title: 't', size: 'b', hook: 'h' };
+  const count = {};
+  const rows = [...groups.values()].sort((a, b) => order.indexOf(a.dim) - order.indexOf(b.dim) || b.delivered - a.delivered || a.label.localeCompare(b.label, 'tr'))
+    .map(g => ({ key: `${KEY_PREFIX[g.dim]}${(count[g.dim] = (count[g.dim] || 0) + 1)}`, ...g, small: g.delivered < LEARN_MIN_SAMPLE }));
+  return { mode, min_sample: LEARN_MIN_SAMPLE, total, groups: rows };
+}
+
+// Bir önerinin tabloya dayanıp dayanmadığını denetler; kural tabanlı öneri de modelin önerisi de buradan geçer.
+// Ekleme: ICP'de olmayan, hariç tutulmamış, örneği yeterli ve en az bir olumlu yanıt almış grup.
+// Çıkarma: ICP'de olan, örneği yeterli ve hiç olumlu yanıt almamış grup.
+const LEARN_FIELDS = { sector: 'sector', title: 'target_titles' };
+function checkIcpSuggestion(table, action, key) {
+  const g = (table.groups || []).find(x => x.key === key);
+  if (!g || !LEARN_FIELDS[g.dim] || g.small) return null;
+  if (action === 'add' && (g.in_icp !== false || g.excluded || g.positive < 1)) return null;
+  if (action === 'drop' && (g.in_icp !== true || g.positive > 0)) return null;
+  if (action !== 'add' && action !== 'drop') return null;
+  return { id: `${action}:${g.dim}:${fold(g.label)}`, action, field: LEARN_FIELDS[g.dim], dim: g.dim, value: g.label, group: g.key,
+    evidence: { delivered: g.delivered, replied: g.replied, positive: g.positive, negative: g.negative } };
+}
+
+// Kural tabanlı öneri: ekleme için grubun olumlu yanıt oranı genel ortalamanın altında olmamalı; çıkarma için ya bir
+// olumsuz yanıt ya da eşiğin iki katı kadar yanıtsız gönderim gerekir.
+function icpSuggestions(table) {
+  const t = table.total || {};
+  if (!t.delivered) return [];
+  const overall = t.positive / t.delivered;
+  const out = [];
+  for (const g of table.groups) {
+    const add = checkIcpSuggestion(table, 'add', g.key);
+    if (add && g.positive / g.delivered >= overall) out.push(add);
+    const drop = checkIcpSuggestion(table, 'drop', g.key);
+    if (drop && (g.negative >= 1 || g.delivered >= 2 * LEARN_MIN_SAMPLE)) out.push(drop);
+  }
+  return out;
+}
+
+// Seçilen önerileri ICP'nin bir kopyasına işler (verilen nesne değişmez). Kaydetmek çağıranın işidir.
+function applyIcpSuggestions(icp, suggestions) {
+  const out = { ...(icp || {}) };
+  for (const s of suggestions || []) {
+    if (!['sector', 'target_titles'].includes(s.field)) continue;
+    const list = listOf(out[s.field]);
+    if (s.action === 'add' && !inList(list, s.value)) list.push(s.value);
+    const kept = s.action === 'drop' ? list.filter(x => !matches(x, s.value)) : list;
+    out[s.field] = kept.join(', ');
+  }
+  return out;
+}
+
+return { fold, SECTOR_SYN, REPLY_RULES, REPLY_META, classifyReply, repsFromText, ANADOLU_AREAS, AVRUPA_AREAS, assignRepFor, applyReply,
+  sendPool, LEARN_MIN_SAMPLE, replyOutcomes, checkIcpSuggestion, icpSuggestions, applyIcpSuggestions };
 });

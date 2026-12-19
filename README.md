@@ -2,14 +2,14 @@
 
 An outbound sales workspace for a small B2B team: define who you sell to, find the companies and people, write a personal first email and two follow-ups with Claude, approve every message yourself, send from a pool of Gmail mailboxes, and route the replies to the right sales rep.
 
-It is a working application, not a prototype of one screen: about 395 automated tests, a deployment on Cloud Run with PostgreSQL, and a public read-only demo.
+It is a working application, not a prototype of one screen: about 410 automated tests, a deployment on Cloud Run with PostgreSQL, and a public read-only demo.
 
 **Try it (no sign-in, sample data, nothing is sent):**
 
 - English: https://leadgen-demo-en-344629457065.europe-west1.run.app
 - Turkish: https://leadgen-demo-344629457065.europe-west1.run.app
 
-The demo opens with a short guided tour (eight steps, two minutes) that walks through the funnel, the agent, approval and reply handling. You can restart it from the banner at the top.
+The demo opens with a short guided tour (nine steps, two minutes) that walks through the funnel, the agent, approval and reply handling. You can restart it from the banner at the top.
 
 The product was built for the Turkish market, so Turkish is the source language of the interface and of the generated emails. The English interface is a translation layer on top; see [Languages](#languages).
 
@@ -34,6 +34,7 @@ Company profile → ICP → find leads → overlap check → AI email + 2 follow
 | Handoff | The BDR introduces the assigned rep in the same thread; later customer replies are forwarded to the rep. |
 | Campaign agent | You write the goal in one sentence. Claude researches companies, changes its approach when results are weak, looks up decision makers and returns a list with its reasoning. It cannot send or save anything. |
 | Dashboard | A campaign funnel (lead → email ready → approved → sent → delivered → reply → positive reply → handed off) with the conversion at each step, and a "what works" table that breaks reply rate down by hook, sector, title, email engine or sending mailbox. Rows with fewer than five delivered emails are flagged as a small sample. |
+| Learning from replies | The ICP page can turn send results into ICP suggestions: which sectors and titles outside the ICP reply positively, and which ones inside it never do. The numbers are computed in code; with real sends Claude adds a reading of the table, and the server re-checks every suggestion it makes against the table. Suggestions only fill the form; the ICP changes when you save it. |
 | Prospect pool | A separate scoring module (`potential/`) that learns from order history and ranks new businesses 0–100 with an explanation. Runs on synthetic data only, and says so on screen. |
 
 ## Guardrails
@@ -44,6 +45,7 @@ Outbound email is easy to automate badly. Most of the code is about not doing th
 - **No personal data goes to the model.** Email generation receives company, title, sector and city, never a name or an address. Names inside a hook are swapped for placeholders before the request and restored afterwards. CSV sample rows are masked before column mapping. The campaign agent sees companies as `c1`, `c2` and contacts as a title and a verification status.
 - **Hooks come from data or are left out.** A hook needs a source (Apollo signal, a verified match, or a note the user wrote). Research findings never become a hook without the user reading the source. Every source URL returned by web research is checked against the actual search results; unverified ones are flagged.
 - **The agent has a budget and no hands.** Ten model turns, two research calls and a capped number of contact lookups per run. Its output is a suggestion list. Its memory of earlier runs is derived from what the user accepted and rejected, not written by the model, so text from the web cannot turn into a standing instruction.
+- **The model does not get to invent the evidence.** For ICP suggestions the model sees only a company-level table (sector and title labels, counts, the current ICP), never names, addresses or reply text. Each suggestion must point at a row of that table, and the server drops it if the row does not exist, the sample is under five delivered emails, or the counts do not support it. No Claude call is made on simulated data.
 - **Sender reputation is enforced on the server.** Warm-up limits for new mailboxes, a daily cap per mailbox, a bounce brake that stops sending at 10% bounces, and a 30-day cooldown per address across all mailboxes.
 - **Unsubscribe always works.** Every email carries a signed one-click unsubscribe link and a `List-Unsubscribe-Post` header. The server refuses to send an email without the opt-out line or to an address on the opt-out list.
 - **History cannot be edited.** Sent emails, replies, bounces and opt-outs are written to a table that database triggers protect from UPDATE and DELETE. The opt-out list is derived from it.
@@ -87,7 +89,7 @@ npm run demo:en
 npm test
 ```
 
-About 395 tests in roughly ten seconds. A fake layer loaded into the server process imitates Google OAuth, Gmail, Claude, Apollo, Lusha, Hunter and HubSpot in memory; any unknown outbound address fails the test, so the suite cannot reach a real service or spend credits. The browser script runs in Node against a fake DOM, which is how the business rules and the end-to-end flow are covered without a browser.
+About 410 tests in roughly ten seconds. A fake layer loaded into the server process imitates Google OAuth, Gmail, Claude, Apollo, Lusha, Hunter and HubSpot in memory; any unknown outbound address fails the test, so the suite cannot reach a real service or spend credits. The browser script runs in Node against a fake DOM, which is how the business rules and the end-to-end flow are covered without a browser.
 
 ## How it is built
 

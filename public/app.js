@@ -612,6 +612,8 @@ const TOUR_STEPS = [
     text: 'İlk mail ve iki takip maili birlikte yazılır ve aynı pencerede onaylanır. Onaylanmayan mail gönderilmez; bu kampanyada iki mail onay bekliyor.' },
   { page: 'responses', target: '#page-responses .card', title: 'Yanıt yönetimi',
     text: 'Gelen yanıtlar sınıflandırılır, olumlu olanlar bölgeye göre temsilciye atanır ve o kişiye giden takip mailleri kendiliğinden durur.' },
+  { page: 'icp', target: '#icp-learn-card', title: 'Yanıtlardan öğren',
+    text: 'Gönderim sonuçlarından ICP için öneri çıkarır: hangi sektör ve unvan olumlu yanıt veriyor, hangisi vermiyor. Karttaki düğmeye basıp deneyin; öneriler yalnızca forma yazılır, kararı siz verirsiniz.' },
   { page: 'history', target: '#page-history .card', title: 'Firma geçmişi',
     text: 'Her gönderim, yanıt ve ret talebi firma bazında saklanır. Bu kayıtlar değiştirilemez ve silinemez.' }
 ];
@@ -3983,16 +3985,8 @@ ${me}`.trim());
   // ── Dashboard ──
   // Gönderim metrikleri. Gmail'den gerçek gönderim varsa yalnızca gerçek gönderimler ve gerçek yanıtlar sayılır
   // (simülasyon karışmaz); açılma ölçülmez (takip pikseli yok). Gerçek gönderim yoksa simülasyon değerleri döner.
-  // Metriklerin sayıldığı gönderim havuzu; huni ve kırılım da aynı havuzu kullanır (kuralı tek yerde tut).
-  _sendPool(leads) {
-    const isSent = l => ['sent', 'opened', 'replied', 'bounced'].includes(l.status);
-    const real = leads.filter(l => isSent(l) && l.send_mode);
-    const mode = real.length ? 'real' : leads.some(isSent) ? 'sim' : 'none';
-    const pool = mode === 'real' ? real : leads.filter(isSent);
-    const isReply = l => l.status === 'replied' && (mode !== 'real' || Boolean(l.reply && l.reply.source !== 'simulation'));
-    const isPositive = l => isReply(l) && Boolean(l.reply && ['interested', 'info'].includes(l.reply.category));
-    return { mode, real, pool, isReply, isPositive };
-  },
+  // Metriklerin sayıldığı gönderim havuzu; kural sunucuyla ortaktır (rules.js → sendPool).
+  _sendPool(leads) { return Rules.sendPool(leads); },
 
   sendMetrics(leads) {
     const { mode, real, pool, isReply, isPositive } = this._sendPool(leads);
@@ -4007,6 +4001,94 @@ ${me}`.trim());
       deliveryRate: pct(delivered, pool.length), replyRate: pct(replies.length, delivered), positiveRate: pct(positive, delivered),
       openRate: mode === 'sim' ? pct(pool.filter(l => ['opened', 'replied'].includes(l.status)).length, delivered) : null
     };
+  },
+
+  // ── Yanıtlardan öğrenme (ICP önerisi) ──
+  // Öneri sunucuda hesaplanır (gerçek gönderim varsa Claude'un yorumuyla); sunucu yoksa ya da demodaysa aynı kurallar
+  // tarayıcıda çalışır. Hiçbir şey kendiliğinden kaydedilmez: seçilen öneri forma yazılır, ICP'yi kullanıcı kaydeder.
+  async learnFromReplies() {
+    // Kampanya seçiliyse o kampanyanın leadleri kampanyanın kendi ICP'siyle karşılaştırılır (sunucudaki kuralla aynı).
+    const campaign = store.getCampaigns().find(c => c.id === this.currentCampaign);
+    const local = () => {
+      const icp = (campaign && campaign.icp) || store.getICP();
+      const table = Rules.replyOutcomes(campaign ? store.getLeads().filter(l => l.campaign_id === campaign.id) : store.getLeads(), icp);
+      return { table, icp: { sector: icp.sector || '', target_titles: icp.target_titles || '' }, campaign_id: campaign ? campaign.id : null, suggestions: Rules.icpSuggestions(table), ai: null, ai_skipped: 'local' };
+    };
+    let data;
+    if (store.demo || !store.serverMode) data = local();
+    else {
+      const btn = document.getElementById('icp-learn-btn');
+      btn.disabled = true;
+      try {
+        const r = await fetch('/api/icp/learn', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profile_id: store.profileId, campaign_id: campaign ? campaign.id : null }) });
+        data = await r.json();
+        if (!r.ok) throw new Error(data.error || 'Sunucu hatası');
+      } catch (e) {
+        this.toast(`Sunucudan öneri alınamadı, tarayıcıda hesaplandı: ${e.message}`, 'error');
+        data = local();
+      } finally { btn.disabled = false; }
+    }
+    this._learn = data;
+    this._learnPicked = new Set();
+    this.renderLearn();
+  },
+
+  // Claude'un önerileri önce gelir; aynı öneri kural tabanlı listede de varsa bir kez gösterilir.
+  _learnList() {
+    const d = this._learn;
+    if (!d) return [];
+    const ai = ((d.ai && d.ai.suggestions) || []).map(s => ({ ...s, by: 'ai' }));
+    const seen = new Set(ai.map(s => s.id));
+    return [...ai, ...(d.suggestions || []).filter(s => !seen.has(s.id)).map(s => ({ ...s, by: 'rule' }))];
+  },
+
+  toggleLearnPick(id, on) {
+    const want = on === undefined ? !this._learnPicked.has(id) : Boolean(on);
+    if (want) this._learnPicked.add(id); else this._learnPicked.delete(id);
+  },
+
+  renderLearn() {
+    const box = document.getElementById('icp-learn');
+    const d = this._learn;
+    if (!box || !d) return;
+    const t = d.table.total;
+    if (!t.delivered) { box.innerHTML = '<p style="margin:12px 0 0;color:var(--text-secondary)">Henüz ulaşan mail yok; öneri çıkarmak için gönderim sonuçları gerekir.</p>'; return; }
+    const counts = e => `${e.delivered} ulaşan mail, ${e.replied} yanıt, ${e.positive} olumlu, ${e.negative} olumsuz`;
+    const skipped = { simulation: 'Claude yalnızca gerçek gönderim sonuçlarıyla çağrılır; aşağıdaki öneriler kural tabanlıdır.',
+      small: 'Claude\'un yorumu için daha fazla gönderim gerekir; aşağıdaki öneriler kural tabanlıdır.',
+      limit: 'Günlük AI sınırı dolduğu için Claude çağrılmadı; aşağıdaki öneriler kural tabanlıdır.',
+      error: 'Claude kullanılamadı; aşağıdaki öneriler kural tabanlıdır.' }[d.ai_skipped] || '';
+    const list = this._learnList();
+    const FIELD = { sector: 'Sektör', target_titles: 'Unvan' };
+    const rows = list.map(s => `<label style="display:flex;gap:10px;align-items:flex-start;margin:10px 0;font-weight:400">
+        <input type="checkbox" style="width:auto;margin-top:3px" ${this._learnPicked.has(s.id) ? 'checked' : ''} onchange="app.toggleLearnPick(${jsArg(s.id)}, this.checked)">
+        <span><span class="badge ${s.action === 'add' ? 'badge-clean' : 'badge-conflict'}">${s.action === 'add' ? 'ICP\'ye ekle' : 'ICP\'den çıkar'}</span>
+          <strong><span>${FIELD[s.field]}</span>: <span data-no-i18n>${esc(s.value)}</span></strong>
+          <span class="badge badge-pending">${s.by === 'ai' ? 'Claude' : 'Kural'}</span><br>
+          <span style="font-size:13px;color:var(--text-secondary)">${counts(s.evidence)}</span>
+          ${s.by === 'ai' && s.reason ? `<br><span data-no-i18n>${esc(s.reason)}</span>` : `<br><span>${s.action === 'add' ? 'ICP\'de yok ama olumlu yanıt alıyor.' : 'ICP\'de var ama olumlu yanıt almadı.'}</span>`}
+        </span></label>`).join('');
+    const basis = d.icp ? `<p style="margin:4px 0;font-size:13px;color:var(--text-secondary)"><span>${d.campaign_id ? 'Seçili kampanyanın ICP\'siyle karşılaştırıldı' : 'Kayıtlı ICP ile karşılaştırıldı'}</span> — <span>Sektör</span>: <span data-no-i18n>${esc(d.icp.sector || '-')}</span>; <span>Unvan</span>: <span data-no-i18n>${esc(d.icp.target_titles || '-')}</span></p>` : '';
+    box.innerHTML = `<p style="margin:12px 0 4px"><strong>${counts(t)}</strong></p>${basis}
+      ${d.table.mode === 'sim' ? '<p class="notice-warn" style="margin:8px 0">Bu sonuçlar simülasyondur; öneriler gerçek performansı göstermez.</p>' : ''}
+      ${d.ai && d.ai.summary ? `<p style="margin:8px 0"><strong>Claude\'un yorumu</strong><br><span data-no-i18n>${esc(d.ai.summary)}</span></p>` : ''}
+      ${skipped ? `<p style="margin:8px 0;color:var(--text-secondary)">${skipped}</p>` : ''}
+      ${rows || '<p style="margin:8px 0;color:var(--text-secondary)">Tablodan net bir öneri çıkmadı: ICP\'deki gruplar olumlu yanıt alıyor ya da örnek henüz küçük.</p>'}
+      ${rows ? `<p style="margin:6px 0;font-size:13px;color:var(--text-secondary)">Ulaşan maili ${d.table.min_sample} adetten az olan gruplar için öneri çıkarılmaz.</p>
+      <button type="button" class="btn btn-primary btn-sm" onclick="app.applyLearnSuggestions()">Seçilenleri forma yaz</button>` : ''}`;
+  },
+
+  applyLearnSuggestions() {
+    const picked = this._learnList().filter(s => this._learnPicked.has(s.id));
+    if (!picked.length) return this.toast('Önce en az bir öneri seçin', 'error');
+    const sector = document.getElementById('icp-sector'), titles = document.getElementById('icp-titles');
+    // Form boşsa (ör. kampanyanın ICP'si forma yüklenmemişse) karşılaştırılan ICP temel alınır; yoksa öneri tek başına
+    // yazılır ve kampanyanın diğer sektör ve unvanları kaybolurdu.
+    const compared = this._learn.icp || {};
+    const out = Rules.applyIcpSuggestions({ sector: sector.value.trim() || compared.sector || '', target_titles: titles.value.trim() || compared.target_titles || '' }, picked);
+    sector.value = out.sector;
+    titles.value = out.target_titles;
+    this.toast('Seçilen öneriler forma yazıldı. Kalıcı olması için ICP\'yi kaydedin', 'info');
   },
 
   // ── Rehberli tur ──

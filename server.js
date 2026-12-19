@@ -1685,6 +1685,45 @@ app.post('/api/company/from-website', wrap(async (req, res) => {
     res.status(d.status).json({ error: d.error });
   }
 }));
+// Yanıtlardan öğrenme: gönderim sonuçlarından ICP önerisi. Tabloyu sunucu kendi kayıtlarından hesaplar (istemciden
+// sayı alınmaz); hiçbir şey kaydedilmez, ICP'yi kullanıcı formda değiştirip kendisi kaydeder. Claude yalnızca gerçek
+// gönderim varsa ve örnek yeterliyse çağrılır: simülasyon verisi için ücretli çağrı yapılmaz, modelin yorumu da gerçek
+// sonuç gibi sunulmaz. Modelin her önerisi tabloya karşı yeniden denetlenir (rules.checkIcpSuggestion).
+app.post('/api/icp/learn', wrap(async (req, res) => {
+  const profile = String((req.body || {}).profile_id || 'main').slice(0, 60);
+  // Kampanya verilmişse o kampanyanın leadleri kampanyanın kendi ICP'siyle karşılaştırılır (mailler o ICP ile yazıldı);
+  // verilmemişse bütün leadler kayıtlı ICP ile.
+  const campaignId = Number((req.body || {}).campaign_id) || null;
+  const [campaign] = campaignId ? await db.all('SELECT data FROM campaigns WHERE id = ? AND profile_id = ?', [campaignId, profile]) : [];
+  const all = (await db.all('SELECT id, data FROM leads WHERE profile_id = ?', [profile])).map((x) => ({ ...db.parseJson(x.data), id: Number(x.id) }));
+  const leads = campaign ? all.filter((l) => Number(l.campaign_id) === campaignId) : all;
+  const icp = (campaign && (db.parseJson(campaign.data) || {}).icp) || (await loadState('icp')) || {};
+  const table = rules.replyOutcomes(leads, icp);
+  const str = (v) => String(v || '').slice(0, 300);
+  const out = { table, icp: { sector: str(icp.sector), target_titles: str(icp.target_titles) }, campaign_id: campaign ? campaignId : null, suggestions: rules.icpSuggestions(table), ai: null, ai_skipped: null };
+  out.ai_skipped = !llm.isConfigured() ? 'not_configured' : table.mode !== 'real' ? 'simulation' : table.total.delivered < rules.LEARN_MIN_SAMPLE ? 'small'
+    : await aiUsedLast24h() >= aiLimit() ? 'limit' : null;
+  if (out.ai_skipped) return res.json(out);
+  try {
+    const ai = await llm.icpLearning({ company: (await loadCompany()) || {}, icp, table });
+    await db.run('INSERT INTO ai_usage (kind, model, created_at) VALUES (?, ?, ?)', ['icp_learn', ai.model || null, new Date().toISOString()]);
+    const seen = new Set();
+    const kept = [];
+    for (const s of ai.suggestions) {
+      const ok = rules.checkIcpSuggestion(table, s && s.action, s && s.group);
+      if (!ok || seen.has(ok.id)) continue;
+      seen.add(ok.id);
+      kept.push({ ...ok, reason: String(s.reason || '').replace(/\s+/g, ' ').trim().slice(0, 400) });
+    }
+    out.ai = { summary: ai.summary, suggestions: kept, dropped: ai.suggestions.length - kept.length };
+  } catch (e) {
+    const d = llm.describeError(e);
+    if (d.status >= 500) console.error('Yanıtlardan öğrenme:', e);
+    out.ai_skipped = 'error';
+    out.ai_error = d.error;
+  }
+  res.json(out);
+}));
 app.post('/api/leads/research', wrap(async (req, res) => {
   if (!llm.isConfigured()) return res.status(400).json({ error: llm.missing(), code: 'AI_NOT_CONFIGURED' });
   const company = await loadCompany();

@@ -91,7 +91,7 @@ const extraLead = ([company_name, company_domain, sTr, sEn, employee_count, city
 // Yanıt verenler: [firma, yanıt sınıfı, yanıt bankasındaki sıra].
 const REPLIES = [
   ['Lale Giyim', 'interested', 0], ['Hızır Lojistik', 'info', 0], ['Haliç Spor', 'later', 0], ['Sepetim Online', 'interested', 1],
-  ['Tekno Sepet', 'info', 1], ['Çınar Market Zinciri', 'not_interested', 1], ['Anadolu Makine San. A.Ş.', 'wrong_person', 0]
+  ['Moda Vadisi', 'info', 1], ['Çınar Market Zinciri', 'not_interested', 1], ['Anadolu Makine San. A.Ş.', 'wrong_person', 0]
 ];
 
 // Kampanya ajanının örnek çalıştırması. Demo dış servise bağlanmadığı için bu bir canlandırmadır: ajanın gerçek kodu

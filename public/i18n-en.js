@@ -1486,7 +1486,11 @@
   "Toplantı sayısı CRM'den okunur: HubSpot bağlı değil ya da toplantı aşaması bulunamadı.": "The meeting count is read from the CRM: HubSpot is not connected or the meeting stage was not found.",
   "Yalnızca en son değişen {0} fırsat okundu.": "Only the {0} most recently changed deals were read.",
   "Yanıtlardan ICP için {0} öneri çıkıyor (ICP sayfası, \"Yanıtlardan öğren\").": "Replies suggest {0} ICP changes (ICP page, \"Learn from replies\").",
-  "Presentation Scheduled": "Presentation Scheduled"
+  "Presentation Scheduled": "Presentation Scheduled",
+  "+ Kutu ekle": "+ Add mailbox",
+  "kes": "disconnect",
+  "kontrol edilmedi": "not checked",
+  "Maildeki \"listeden çık\" bağlantısı": "Unsubscribe link in the email"
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = D; else root.I18N_EN = D;
 })(typeof window !== 'undefined' ? window : globalThis);

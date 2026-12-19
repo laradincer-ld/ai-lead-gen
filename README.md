@@ -121,7 +121,7 @@ The language of the emails is a separate setting in the company profile (Turkish
 ## What is real and what is not
 
 - Verified against real services: Google sign-in, Gmail sending and reply reading in test mode, Claude email generation, web research (one run, five companies, all real and source-verified), the campaign agent with Claude and Hunter (two runs, the second with campaign memory).
-- Covered only by fake services so far: follow-up sequences on real Gmail, the mailbox pool with several real accounts, handoff, HubSpot, Lusha, the Vertex AI providers.
+- Covered only by fake services so far: follow-up sequences on real Gmail, the mailbox pool with several real accounts, Lusha, Claude on Vertex AI. HubSpot was tried once against a real free account at the client level (company, contact, note, deal, pipeline stages, weekly summary); the full sync path from the app was not.
 - Simulated by design: opens, bounces and replies when Gmail is not connected, everything in the demo, and all data in the prospect pool. None of it is presented as a result. The demo's sample campaign is scripted so the dashboard has something to show: which leads reply is written in the seed script, so the pattern you see there (emails with a hook getting more replies) is an illustration, not a finding.
 
 The full list, including known limits, is at the end of [CLAUDE.md](CLAUDE.md).

@@ -61,7 +61,7 @@ These are single runs, not benchmarks. The second agent run was better than the 
 
 1. Send one small real campaign and measure positive-reply rate per hook type.
 2. Run the same goal with and without campaign memory side by side, to measure what memory actually adds.
-3. Finish the live end-to-end check. One round ran on the deployed app with real Gmail and the real Claude API in test mode (all mail redirected to a test inbox): English emails generated, approved and sent, a reply read from the same thread and classified, its follow-up cancelled, and the lead handed to a rep. It also exposed a setup mistake the app accepted silently (a rep line typed without commas), which the profile form now rejects. Still open: the one-click unsubscribe link in a real mail client, the scheduled follow-up actually going out, and handoff outside test mode.
+3. Finish the live end-to-end check. One round ran on the deployed app with real Gmail and the real Claude API in test mode (all mail redirected to a test inbox): English emails generated, approved and sent, a reply read from the same thread and classified, its follow-up cancelled, and the lead handed to a rep. It also exposed a setup mistake the app accepted silently (a rep line typed without commas), which the profile form now rejects. The unsubscribe link worked from a real mail client, but its label was still Turkish in the English email: the profile held the Turkish default with different capitalisation, so it was treated as custom text. Stock texts are now recognised regardless of language and case. Still open: the scheduled follow-up actually going out, and handoff outside test mode.
 4. Move the remaining rules to the server and make the data model multi-tenant.
 
 ## How I worked

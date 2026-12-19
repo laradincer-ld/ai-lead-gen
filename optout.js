@@ -12,18 +12,27 @@ const EN = require('./public/i18n-en.js');
 const isEnglish = (company) => Boolean(company && company.language === 'en');
 const inLang = (text, company) => (isEnglish(company) && EN[text]) || text;
 
+// Hazır metinler profilde hangi dilde ve hangi büyük-küçük harfle kayıtlı olursa olsun "otomatik" sayılır: mailin
+// diline göre yeniden seçilir. Yoksa dil değişince öbür dilin hazır metni "özel metin" gibi profile yapışır
+// (canlı denemede etiket "Listeden Çık" diye kayıtlıydı ve İngilizce mailde Türkçe kaldı).
+const fold = (s) => String(s || '').toLowerCase().replace(/\u0307/g, '').replace(/ı/g, 'i').replace(/\s+/g, ' ').trim();
+const isStockText = (s) => [LEGACY_OPTOUT_TEXT, LINK_OPTOUT_TEXT, EN[LEGACY_OPTOUT_TEXT], EN[LINK_OPTOUT_TEXT]].some((t) => fold(t) === fold(s));
+// Etikette yalnızca Türkçe hazır metin her dilde otomatik sayılır; Türkçe kurulumda bilerek yazılmış "Unsubscribe" korunur.
+const isStockLabel = (s, company) => fold(s) === fold(DEFAULT_LINK_LABEL) || (isEnglish(company) && fold(s) === fold(EN[DEFAULT_LINK_LABEL]));
+
 // Bağlantı yalnızca uygulamanın dış adresi ve imza anahtarı tanımlıysa üretilebilir.
 const linkAvailable = () => Boolean(String(process.env.APP_BASE_URL || '').trim() && String(process.env.SESSION_SECRET || '').length >= 32);
 
 function textFor(company) {
   const custom = String((company && company.optout_text) || '').trim();
-  if (custom && custom !== LEGACY_OPTOUT_TEXT && custom !== LINK_OPTOUT_TEXT) return custom;
+  if (custom && !isStockText(custom)) return custom;
   return inLang(linkAvailable() ? LINK_OPTOUT_TEXT : LEGACY_OPTOUT_TEXT, company);
 }
 
 // Şirket Profili'ndeki bağlantı metni (ör. "Unsubscribe"); tek satır, en fazla 60 karakter.
 function labelFor(company) {
-  return String((company && company.unsubscribe_label) || '').replace(/[\r\n<>]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || inLang(DEFAULT_LINK_LABEL, company);
+  const custom = String((company && company.unsubscribe_label) || '').replace(/[\r\n<>]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+  return custom && !isStockLabel(custom, company) ? custom : inLang(DEFAULT_LINK_LABEL, company);
 }
 
 const htmlEscape = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

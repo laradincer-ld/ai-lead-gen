@@ -1040,7 +1040,8 @@ const app = {
     this._companyFields.forEach(f => { const el = document.getElementById(`co-${f}`); if (el) co[f] = el.value.trim(); });
     co.logo = this._pendingLogo || '';
     // Hazır metinlerden biri ya da boşsa "otomatik" olarak saklanır; yalnızca kullanıcının kendi yazdığı metin sabitlenir.
-    if ([DEFAULT_OPTOUT_TEXT, LINK_OPTOUT_TEXT].includes(co.optout_text)) co.optout_text = '';
+    if (isStockUnsubscribeLabel(co.unsubscribe_label, co.language)) co.unsubscribe_label = '';
+    if (isStockOptoutText(co.optout_text)) co.optout_text = '';
     else if (co.optout_text && !/listeden çık|abonelik|almak istemiyorsanız|unsubscribe/i.test(co.optout_text)) {
       return this.toast('Ret metni, alıcının nasıl listeden çıkacağını açıkça söylemeli (örn. "aşağıdaki bağlantıdan listeden çıkabilirsiniz")', 'error');
     }

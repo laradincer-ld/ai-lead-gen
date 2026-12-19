@@ -34,6 +34,47 @@ describe('İngilizce ret metni: sunucu ve tarayıcı aynı metni üretir', () =>
   });
 });
 
+describe('dil değişince öbür dilin hazır metni profile yapışmaz', () => {
+  // Canlı turda görüldü: profilde etiket "Listeden Çık" diye (büyük Ç ile) kayıtlıydı; hazır metinle birebir aynı
+  // olmadığı için "özel metin" sayıldı ve İngilizce mailde de Türkçe kaldı. Hazır metinler hangi dilde ve hangi
+  // büyük-küçük harfle kayıtlı olursa olsun "otomatik" sayılır ve mailin diline göre yazılır.
+  const en = require('../public/i18n-en.js');
+  const variants = (lang) => [
+    { ...EN, language: lang, unsubscribe_label: 'Listeden Çık', optout_text: optout.LINK_OPTOUT_TEXT },
+    { ...EN, language: lang, unsubscribe_label: 'UNSUBSCRIBE', optout_text: en[optout.LEGACY_OPTOUT_TEXT] },
+    { ...EN, language: lang, unsubscribe_label: ' listeden çık ', optout_text: en[optout.LINK_OPTOUT_TEXT] }
+  ];
+  it('sunucu ve tarayıcı: kayıtlı hazır metin mailin diline çevrilir', () => {
+    const ui = loadClient();
+    for (const [lang, stock, start] of [['en', 'Unsubscribe', 'If you no longer wish'], ['tr', 'Listeden çık', 'Bundan sonra e-posta almak istemiyorsanız']]) {
+      for (const co of variants(lang)) {
+        // Türkçe kurulumda bilerek yazılmış "Unsubscribe" özel metindir ve korunur; tersi (İngilizce mailde Türkçe hazır etiket) korunmaz.
+        const label = lang === 'tr' && co.unsubscribe_label === 'UNSUBSCRIBE' ? 'UNSUBSCRIBE' : stock;
+        assert.equal(optout.labelFor(co), label, JSON.stringify([lang, co.unsubscribe_label]));
+        assert.ok(optout.textFor(co).startsWith(start), optout.textFor(co));
+        ui.store.saveCompany(co);
+        assert.equal(ui.get('unsubscribeLabel')(), label);
+        assert.equal(ui.get('optoutText')(), optout.textFor({ ...co, optout_text: '' }).startsWith(start) ? ui.get('optoutText')() : '');
+        assert.ok(ui.get('optoutText')().startsWith(start));
+      }
+    }
+    assert.equal(optout.labelFor({ ...EN, unsubscribe_label: 'Opt out here' }), 'Opt out here', 'gerçekten özel metin korunur');
+  });
+  it('profil kaydedilirken hazır metinler (iki dilde) boş, yani "otomatik" olarak saklanır', () => {
+    const ui = loadClient();
+    ui.store.saveCompany(EN);
+    for (const f of ['name', 'offering', 'sender_name', 'address']) ui.element(`co-${f}`).value = EN[f];
+    ui.element('co-language').value = 'en';
+    ui.element('co-followup_days').value = '3, 7';
+    ui.element('co-rep_rule').value = 'region';
+    ui.element('co-unsubscribe_label').value = 'Listeden Çık';
+    ui.element('co-optout_text').value = en[optout.LINK_OPTOUT_TEXT];
+    ui.app.saveCompany();
+    const co = ui.store.getCompany();
+    assert.deepEqual([co.unsubscribe_label, co.optout_text], ['', ''], JSON.stringify(ui.toasts));
+  });
+});
+
 describe('kural tabanlı sınıflandırma İngilizce yanıtları da tanır', () => {
   const cases = [
     ['Please unsubscribe me from this list.', 'unsubscribe'],

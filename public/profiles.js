@@ -19,10 +19,19 @@ const contentLang = (co) => ((co || activeProfile().company).language === 'en' ?
 const CL = (text, co) => (contentLang(co) === 'en' && typeof I18N !== 'undefined' ? I18N.content(text, 'en') : text);
 const lowerFor = (text, co) => String(text || '').toLocaleLowerCase(contentLang(co) === 'en' ? 'en-GB' : 'tr-TR');
 
-const unsubscribeLabel = () => String(activeProfile().company.unsubscribe_label || '').trim().slice(0, 60) || CL(DEFAULT_UNSUBSCRIBE_LABEL);
+// Hazır metinler hangi dilde ve hangi büyük-küçük harfle kayıtlı olursa olsun "otomatik" sayılır (optout.js ile aynı kural).
+const foldStock = (s) => String(s || '').toLowerCase().replace(/\u0307/g, '').replace(/ı/g, 'i').replace(/\s+/g, ' ').trim();
+const stockIn = (list) => (s) => list.some(t => foldStock(t) === foldStock(s) || (typeof I18N !== 'undefined' && foldStock(I18N.content(t, 'en')) === foldStock(s)));
+const isStockOptoutText = (s) => stockIn([DEFAULT_OPTOUT_TEXT, LINK_OPTOUT_TEXT])(s);
+// Etikette yalnızca Türkçe hazır metin her dilde otomatik sayılır; Türkçe kurulumda bilerek yazılmış "Unsubscribe" korunur.
+const isStockUnsubscribeLabel = (s, lang) => foldStock(s) === foldStock(DEFAULT_UNSUBSCRIBE_LABEL) || (lang === 'en' && stockIn([DEFAULT_UNSUBSCRIBE_LABEL])(s));
+const unsubscribeLabel = () => {
+  const custom = String(activeProfile().company.unsubscribe_label || '').trim().slice(0, 60);
+  return custom && !isStockUnsubscribeLabel(custom, activeProfile().company.language) ? custom : CL(DEFAULT_UNSUBSCRIBE_LABEL);
+};
 function optoutText() {
   const custom = String(activeProfile().company.optout_text || '').trim();
-  if (custom && custom !== DEFAULT_OPTOUT_TEXT && custom !== LINK_OPTOUT_TEXT) return custom;
+  if (custom && !isStockOptoutText(custom)) return custom;
   return CL(typeof app !== 'undefined' && app._me && app._me.unsubscribe_link ? LINK_OPTOUT_TEXT : DEFAULT_OPTOUT_TEXT);
 }
 

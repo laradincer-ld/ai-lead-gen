@@ -4,7 +4,7 @@
 // geçici bir veritabanı oluşturup sonunda siler.
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { startServer, signedIn, OPTOUT } = require('./helpers/server');
+const { startServer, signedIn, OPTOUT, CRON_SECRET } = require('./helpers/server');
 
 const ADMIN_URL = process.env.TEST_DATABASE_URL;
 const SENDER = 'gonderen@test.example';
@@ -150,6 +150,22 @@ describe('PostgreSQL üzerinde', { skip: !ADMIN_URL && 'TEST_DATABASE_URL tanım
     const fb = (await c.post('/api/potential/feedback', { id: pool.rows[0].id, verdict: 'not_worth', reason: 'Çok küçük', seconds: 42 })).data;
     assert.deepEqual([fb.metrics.decided, fb.metrics.median_seconds, fb.rows[0].feedback.reason], [1, 42, 'Çok küçük']);
     assert.equal((await c.put('/api/potential/baseline', { acceptance_percent: 30, minutes_per_prospect: 10 })).data.run.baseline.acceptance_rate, 0.3);
+  });
+
+  it('haftalık özet kaydı düz metin olsa da arka plan görevi çökmez; ikinci çalışma yeniden göndermez', async () => {
+    // Canlıda görülen durum: JSONB içindeki düz metni Postgres çözülmüş verir, yeniden çözmek hata veriyordu.
+    await pg.query(`INSERT INTO app_state (key, value, updated_at) VALUES ('digest_sent', '"1999-01-04"'::jsonb, 'x') ON CONFLICT (key) DO UPDATE SET value = excluded.value`);
+    const company = (await c.get('/api/state')).data.company;
+    await c.put('/api/state/company', { value: { ...company, notify_email: 'satis@acme.example', weekly_digest: 'on' } });
+    const tick = () => fetch(`${s.url}/api/cron/tick`, { method: 'POST', headers: { 'X-Cron-Secret': CRON_SECRET } });
+    const first = await tick();
+    assert.equal(first.status, 200);
+    const second = await tick();
+    assert.equal(second.status, 200);
+    assert.equal((await second.json()).digest, null, 'aynı hafta ikinci kez denenmez');
+    const { rows } = await pg.query(`SELECT value FROM app_state WHERE key = 'digest_sent'`);
+    assert.equal(typeof rows[0].value, 'object');
+    await c.put('/api/state/company', { value: company });
   });
 
   it('veriler sıfırlanınca bekleyen takipler iptal olur; tam sıfırlama Gmail bağlantısını siler', async () => {

@@ -233,6 +233,11 @@ async function runMany(sql, paramSets) {
 }
 
 // Postgres JSONB değeri nesne olarak, SQLite metin olarak döner; ikisini de nesneye çevirir.
-const parseJson = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
+// Postgres, değeri düz metin olan bir JSONB'yi ("2026-12-14") çözülmüş metin olarak verir; o yeniden çözülemez ve
+// olduğu gibi döner (canlıda arka plan görevini düşürmüştü).
+const parseJson = (v) => {
+  if (typeof v !== 'string') return v;
+  try { return JSON.parse(v); } catch { return v; }
+};
 
 module.exports = { init, all, run, runMany, parseJson, engine: () => (usePostgres ? 'postgres' : 'sqlite') };

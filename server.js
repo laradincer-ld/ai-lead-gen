@@ -1029,15 +1029,17 @@ async function sendDigest() {
 async function digestIfDue(now = new Date()) {
   const company = await loadCompany();
   if (!company || company.weekly_digest !== 'on') return null;
-  const key = digestLib.weekKey(now), last = await loadState('digest_sent');
+  // Değer nesne olarak saklanır ({ week }): düz metin iki veritabanında farklı okunur. Eski kayıt düz metin olabilir.
+  const key = digestLib.weekKey(now), stored = await loadState('digest_sent');
+  const last = stored && typeof stored === 'object' ? String(stored.week || '') : String(stored || '');
   if (last === key) return null;
-  await setState('digest_sent', key);
+  await setState('digest_sent', { week: key });
   try {
     const r = await sendDigest();
-    if (!r.sent) await setState('digest_sent', last || '');
+    if (!r.sent) await setState('digest_sent', { week: last });
     return r;
   } catch (e) {
-    await setState('digest_sent', last || '');
+    await setState('digest_sent', { week: last });
     console.error('Haftalık özet gönderilemedi:', e.message);
     return { sent: false, reason: 'error' };
   }

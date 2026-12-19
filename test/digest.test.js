@@ -159,3 +159,13 @@ describe('Dashboard kartı', () => {
     assert.equal(ui.app._digest.crm, null);
   });
 });
+
+describe('haftalık özet kaydı iki veritabanında da okunur', () => {
+  const db = require('../db');
+  it('düz metin değer yeniden çözülmeye çalışılınca çökmez (Postgres JSONB metni çözülmüş verir)', () => {
+    assert.equal(db.parseJson('2026-12-14'), '2026-12-14');
+    assert.equal(db.parseJson('"2026-12-14"'), '2026-12-14');
+    assert.deepEqual(db.parseJson('{"week":"2026-12-14"}'), { week: '2026-12-14' });
+    assert.deepEqual(db.parseJson({ week: 'x' }), { week: 'x' });
+  });
+});

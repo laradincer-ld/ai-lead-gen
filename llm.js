@@ -429,11 +429,19 @@ Kurallar:
   }, { refusal: 'Site incelemesi alanlara ayrılamadı', refusalStatus: 502, truncated: 'Site incelemesi alanlara ayrılamadı' });
   const clean = (v, n = 300) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
   const onSite = (u) => { const host = urlKey(u).split('/')[0]; return host === domain || host.endsWith(`.${domain}`); };
-  const proof_candidates = (out.proof_points || []).map((p) => {
+  const proofs = (out.proof_points || []).map((p) => {
     const source = /^https?:\/\//i.test(String(p.source_url || '')) ? String(p.source_url).trim().slice(0, 500) : '';
     // Kaynak hem şirketin kendi sitesinde olmalı hem de modelin gerçekten gördüğü arama sonuçlarında geçmeli.
     return { text: clean(p.text, 200), source_url: source, source_verified: Boolean(source) && onSite(source) && seen.has(urlKey(source)) };
-  }).filter((p) => p.text).slice(0, 8);
+  }).filter((p) => p.text);
+  // Aynı bilgi birden çok sayfada geçebilir: bir kez gösterilir, kaynağı doğrulanmış olan tercih edilir.
+  const byText = new Map();
+  for (const p of proofs) {
+    const key = p.text.toLocaleLowerCase('tr-TR');
+    const old = byText.get(key);
+    if (!old) byText.set(key, p); else if (!old.source_verified && p.source_verified) Object.assign(old, p);
+  }
+  const proof_candidates = [...byText.values()].slice(0, 8);
   return {
     suggestion: { name: clean(out.name, 120), sector: clean(out.sector, 120), offering: clean(out.offering), description: clean(out.description, 600),
       value_props: (out.value_props || []).map((v) => clean(v, 200)).filter(Boolean).slice(0, 6) },

@@ -22,7 +22,7 @@ Company profile → ICP → find leads → overlap check → AI email + 2 follow
 
 | Step | What happens |
 | --- | --- |
-| Company profile | One company per installation. What you sell, proof points you can back up, tone, sales reps and how replies are distributed among them. Claude can read the company's own website and suggest the fields; nothing is saved until you pick and save, and proof points are never pre-selected. Run once against the real API on a public site: the fields were accurate, but the proof points came back with the model's own caveats mixed in, so the prompt was tightened afterwards. |
+| Company profile | One company per installation. What you sell, proof points you can back up, tone, sales reps and how replies are distributed among them. Claude can read the company's own website and suggest the fields; nothing is saved until you pick and save, and proof points are never pre-selected. Run twice against the real API on one public site: the fields were accurate; the first run mixed the model's own caveats into the proof points, the prompt was tightened, and the second run returned clean ones (with duplicates, which the server now merges). |
 | ICP | Sector, location, target titles, pain points. Every lead gets a 0–100 fit score with the reason for each criterion. |
 | Lead sources | Apollo search, Lusha search, CSV in any column layout (Claude maps unknown headers), and company research with Claude's web search. Missing emails are filled from Lusha or Hunter. |
 | Overlap check | Existing customers (typed in or pulled from HubSpot) and people already contacted in another campaign are filtered out before any email is written. |

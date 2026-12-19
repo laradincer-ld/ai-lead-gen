@@ -18,7 +18,9 @@ const SITE = {
       { text: 'Sektörün lideri', source_url: 'https://acme.example/uydurma-sayfa' },
       { text: 'Yılın girişimi ödülü', source_url: 'https://haber.example/acme' },
       { text: 'ISO 27001 sertifikalı', source_url: 'javascript:alert(1)' },
-      { text: '', source_url: 'https://acme.example/referanslar' }
+      { text: '', source_url: 'https://acme.example/referanslar' },
+      { text: 'SEKTÖRÜN LİDERİ', source_url: 'https://acme.example/referanslar' },   // aynı bilgi, bu kez doğrulanmış kaynakla
+      { text: '2015\'ten beri 400+ müşteri', source_url: 'https://www.acme.example/hakkimizda' }
     ]
   }
 };
@@ -40,7 +42,7 @@ describe('web sitesinden Şirket Profili önerisi (sunucu)', () => {
       value_props: ['Kurulum bir haftada tamamlanır', 'Muhasebe programlarıyla entegre', 'a', 'b', 'c', 'd'] });
     assert.deepEqual(r.data.proof_candidates.map((p) => [p.text, p.source_url, p.source_verified]), [
       ['2015\'ten beri 400+ müşteri', 'https://acme.example/referanslar', true],
-      ['Sektörün lideri', 'https://acme.example/uydurma-sayfa', false],   // aramada hiç görülmedi
+      ['SEKTÖRÜN LİDERİ', 'https://acme.example/referanslar', true],      // ilk kaynağı aramada görülmedi; aynı bilginin doğrulanmış kaynağı tercih edilir
       ['Yılın girişimi ödülü', 'https://haber.example/acme', false],      // görüldü ama şirketin sitesi değil
       ['ISO 27001 sertifikalı', '', false]                                 // http olmayan adres atılır
     ]);

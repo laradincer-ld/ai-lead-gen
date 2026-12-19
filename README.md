@@ -67,7 +67,7 @@ Open http://localhost:3000. With an empty `.env` the app runs without sign-in, o
 | Variable | Enables |
 | --- | --- |
 | `ANTHROPIC_API_KEY` | Claude for emails, reply classification, CSV column mapping, web research and the campaign agent |
-| `APOLLO_API_KEY`, `LUSHA_API_KEY`, `HUNTER_API_KEY` | Lead search, email lookup and verification |
+| `APOLLO_API_KEY`, `LUSHA_API_KEY`, `HUNTER_API_KEY` | Lead search, email lookup and verification. Apollo's people search and match endpoints are closed on its free plan (both returned 403 when tried), so Apollo needs a paid key. |
 | `HUBSPOT_ACCESS_TOKEN` | Existing customers from the CRM, notes and deals written back |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in and sending through the Gmail API |
 | `LLM_PROVIDER` | `anthropic` (default), `vertex_claude` or `gemini` on Vertex AI |

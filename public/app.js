@@ -2721,7 +2721,9 @@ const app = {
     const mode = me.mail_redirect_to
       ? `\n\nTEST MODU: Mailler alıcılara değil, ${me.mail_redirect_to} adresine yönlendirilecek.`
       : '\n\nMailler gerçek alıcılara gidecek ve bu işlem geri alınamaz.';
-    if (!confirm(`${list.length} e-posta ${me.email} hesabından gönderilecek (son 24 saatte en fazla ${me.daily_send_limit}).${mode}\n\nDevam edilsin mi?`)) return;
+    // Gönderen, giriş yapan hesap değil bağlı gönderim kutusudur (birden çoksa sunucu seçer); onay penceresi onu göstermeli.
+    const from = (me.mailboxes || []).length ? me.mailboxes.join(', ') : me.email;
+    if (!confirm(`${list.length} e-posta ${from} hesabından gönderilecek (son 24 saatte en fazla ${me.daily_send_limit}).${mode}\n\nDevam edilsin mi?`)) return;
     const senderName = store.getSettings().sender_name;
     let ok = 0;
     for (const target of list) {

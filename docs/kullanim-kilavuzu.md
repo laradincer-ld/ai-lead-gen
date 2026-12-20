@@ -66,7 +66,7 @@ Her kurulum tek bir şirket içindir. İlk açılışta **Şirket Profili** ekra
 ## Lead kaynakları ve CRM
 
 - **AI ile firma araştırması:** Lead Pipeline'daki "AI ile Firma Araştır" düğmesiyle Claude web'de arar ve ICP'nize uyan firmaları, neden uygun olduklarını ve kaynak bağlantısını listeler. Apollo ya da başka bir veri sağlayıcı gerektirmez. Kaynağı arama sonuçlarında gerçekten görülen firmalar "✓ aramada görüldü" olarak işaretlenir; diğerleri uyarıyla gelir ve siz seçmeden eklenmez. Araştırma firma düzeyindedir, kişi bilgisi toplamaz.
-- **Kişi Bul:** Araştırmayla ya da CSV ile eklenmiş, kişisi olmayan firmaların alan adında Hunter ile kişi arar ve ICP'deki hedef unvana en uygun olanı seçer (alan adı başına bir Hunter kredisi). Unvanı tam uymayan kişi ⚠ ile işaretlenir.
+- **Kişi Bul:** Araştırmayla ya da CSV ile eklenmiş, kişisi olmayan firmaların alan adında Hunter ile kişi arar ve ICP'deki hedef unvana en uygun olanı seçer (alan adı başına bir Hunter isteği). İlk aramada hedef unvanda kimse çıkmazsa ve hedef unvanlar tek bir bölümü gösteriyorsa (ör. bilgi işlem) aynı alan adı o bölümle bir kez daha aranır; bu ikinci bir istektir. Unvanı tam uymayan kişi ⚠ ile işaretlenir.
 - **Her biçimde CSV:** Apollo, LinkedIn Sales Navigator ya da başka bir araçtan dışa aktarılmış dosyalar sütun adları ne olursa olsun yüklenebilir; başlıklar tanınmazsa Claude sütunları eşleştirir (örnek satırlar maskelenerek gönderilir, kişilerin adı ve e-postası modele gitmez).
 
 - **Apollo** (ana kaynak): ICP'ye göre karar verici arama ve zenginleştirme; e-posta bulunamazsa Lusha yedeği.

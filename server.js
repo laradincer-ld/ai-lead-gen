@@ -1888,6 +1888,7 @@ app.post('/api/leads/find-contacts', wrap(async (req, res) => {
   if (!hunter.isConfigured()) return res.status(400).json({ error: 'HUNTER_API_KEY .env içinde tanımlı değil', code: 'HUNTER_NOT_CONFIGURED' });
   const leads = (Array.isArray(req.body && req.body.leads) ? req.body.leads : []).slice(0, 15);
   const titleVariants = contactTitleVariants(req.body && req.body.titles);
+  const department = hunter.departmentFor(req.body && req.body.titles);
   const suppressed = new Set((await suppressionList('main')).map((s) => s.email));
   const results = [];
   for (const l of leads) {
@@ -1895,7 +1896,13 @@ app.post('/api/leads/find-contacts', wrap(async (req, res) => {
     if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) { results.push({ id: l.id, found: false, reason: 'alan adı yok' }); continue; }
     try {
       const { people } = await hunter.domainSearch(domain, 10);
-      const pick = rankContacts(people, titleVariants, suppressed);
+      let pick = rankContacts(people, titleVariants, suppressed);
+      // İlk on kişide hedef unvan yoksa ve unvanlar tek bir bölümü gösteriyorsa aynı alan adı o bölümle bir kez daha
+      // aranır (ikinci Hunter isteği). Yalnızca unvanı tutan biri çıkarsa onunla değiştirilir.
+      if (people.length && !(pick && pick.title_match) && department) {
+        const again = rankContacts((await hunter.domainSearch(domain, 10, department)).people, titleVariants, suppressed);
+        if (again && again.title_match) pick = again;
+      }
       if (!pick) { results.push({ id: l.id, found: false, reason: people.length ? 'kullanılabilir adres yok' : 'bu alan adında kişi bulunamadı' }); continue; }
       const best = pick.person;
       results.push({ id: l.id, found: true, title_match: pick.title_match, others: pick.others,

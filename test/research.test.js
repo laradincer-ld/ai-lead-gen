@@ -119,8 +119,9 @@ describe('firmadan kişiye: Hunter alan adı araması', () => {
       [true, true, 'elif.kaya@alfa.example', 'Elif', 'Operations Manager', 'pending'], 'Türkçe hedef unvan İngilizce karşılığıyla eşleşir; ret listesindeki ve geçersiz adres elenir');
     assert.deepEqual([beta.found, beta.title_match, beta.contact.email], [true, false, 'satis@beta.example'], 'uygun unvan yoksa bulunan kişi işaretlenerek döner');
     assert.deepEqual([bos.found, yok.found], [false, false]);
-    const asked = (await s.world('get', 'hunter.calls')).map((x) => x.query.domain);
-    assert.deepEqual(asked, ['alfa.example', 'beta.example', 'bos.example'], 'alan adı olmayan lead için kredi harcanmaz');
+    const asked = (await s.world('get', 'hunter.calls')).map((x) => `${x.query.domain}${x.query.department ? `:${x.query.department}` : ''}`);
+    assert.deepEqual(asked, ['alfa.example', 'beta.example', 'beta.example:operations', 'bos.example'],
+      'alan adı olmayan lead için kredi harcanmaz; unvanı tutan çıkmayan alan adı bölümle bir kez daha aranır, boş dönen aranmaz');
   });
 
   // Gerçek denemede görüldü: "Accounting Manager" yalnızca "Manager" kelimesi ve doğrulanmış adresi yüzünden uyumlu sayılıyordu.
@@ -131,6 +132,28 @@ describe('firmadan kişiye: Hunter alan adı araması', () => {
     assert.deepEqual([gama.found, gama.title_match], [true, false], 'başka alandaki müdür uyumlu sayılmaz');
     assert.deepEqual([delta.found, delta.title_match], [true, true], 'aynı alandaki (depo) kişi, seviyesi farklı olsa da uyumludur');
     assert.equal(alfa.title_match, true);
+  });
+
+  // Gerçek denemede görüldü (üniversiteler): süzgeçsiz ilk on kişi başka bölümlerdendi, bilgi işlem yöneticisi listede yoktu.
+  it('ilk aramada hedef unvan yoksa aynı alan adı unvanın bölümüyle bir kez daha aranır', async () => {
+    const other = Array.from({ length: 10 }, (_, i) => ({ ...person(`kisi${i}@buyuk.example`, 'Library Director', 'valid'), department: 'management' }));
+    await s.world('set', 'hunter.domains', {
+      'buyuk.example': { emails: [...other, { ...person('bt@buyuk.example', 'IT Director', 'valid', 'Ada', 'Tan'), department: 'it' }] },
+      'kucuk.example': { emails: [{ ...person('genel@kucuk.example', 'Library Director', 'valid'), department: 'management' }] },
+      'alfa.example': { emails: [{ ...person('bt@alfa.example', 'IT Director', 'valid'), department: 'it' }] }
+    });
+    await s.world('set', 'hunter.calls', []);
+    const r = await c.post('/api/leads/find-contacts', { titles: 'Bilgi İşlem Müdürü, IT Director', leads: [
+      { id: 1, company_domain: 'buyuk.example' }, { id: 2, company_domain: 'kucuk.example' }, { id: 3, company_domain: 'alfa.example' }] });
+    const [buyuk, kucuk, alfa] = r.data.results;
+    assert.deepEqual([buyuk.title_match, buyuk.contact.email], [true, 'bt@buyuk.example'], 'bölüm süzgeciyle doğru kişi bulunur');
+    assert.deepEqual([kucuk.found, kucuk.title_match], [true, false], 'bölümde kimse yoksa ilk aramanın kişisi işaretlenerek kalır');
+    assert.equal(alfa.title_match, true);
+    const calls = (await s.world('get', 'hunter.calls')).map((x) => `${x.query.domain}:${x.query.department || '-'}`);
+    assert.deepEqual(calls, ['buyuk.example:-', 'buyuk.example:it', 'kucuk.example:-', 'kucuk.example:it', 'alfa.example:-'], 'ilk aramada bulunduysa ikinci istek atılmaz');
+    const mixed = await c.post('/api/leads/find-contacts', { titles: 'Bilgi İşlem Müdürü, Finans Müdürü', leads: [{ id: 1, company_domain: 'kucuk.example' }] });
+    assert.equal(mixed.data.results[0].title_match, false);
+    assert.equal((await s.world('get', 'hunter.calls')).length, 6, 'unvanlar tek bölümü göstermiyorsa süzgeçli arama yapılmaz');
   });
 
   it('anahtar geçersizse o ana kadarki sonuçlarla durur', async () => {

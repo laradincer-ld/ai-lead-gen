@@ -4,6 +4,9 @@ data/*.db
 data/*.db-journal
 data/*.db-wal
 data/*.db-shm
+# Kampanya çalışma dosyaları (hedef listeleri, dışa aktarımlar) depoya girmez
+data/*.csv
+data/kampanya-*
 
 # Claude Code kişisel ayarları
 .claude/settings.local.json

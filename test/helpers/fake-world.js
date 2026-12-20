@@ -270,7 +270,12 @@ function hunterApi(url) {
   if (state.hunter.fail) return json({ errors: [{ details: 'hata' }] }, state.hunter.fail.status || 500);
   // Alan adı yerine şirket adıyla arama: Hunter bulduğu alan adını ve kuruluş adını da döndürür.
   if (path === '/domain-search' && !q.domain) return json({ data: state.hunter.companies[q.company] || { emails: [] } });
-  if (path === '/domain-search') return json({ data: state.hunter.domains[q.domain] || { emails: [] } });
+  if (path === '/domain-search') {
+    const d = state.hunter.domains[q.domain] || { emails: [] };
+    // Gerçek Hunter gibi: en fazla `limit` kişi döner; bölüm süzgeci verilirse yalnızca o bölümdekiler.
+    const emails = (d.emails || []).filter((e) => !q.department || e.department === q.department).slice(0, Number(q.limit) || 10);
+    return json({ data: { ...d, emails } });
+  }
   if (path === '/email-finder') return json({ data: state.hunter.finder[`${q.first_name} ${q.last_name}@${q.domain}`] || { email: null } });
   if (path === '/email-verifier') return json({ data: state.hunter.verifier[q.email] || { status: 'unknown' } });
   return json({ errors: [{ details: `Sahte Hunter: ${path}` }] }, 400);

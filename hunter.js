@@ -53,8 +53,27 @@ async function verifyEmail(email) {
 
 // Bir alan adındaki kişileri listeler (ad, unvan, e-posta, doğrulama durumu). Arama başına bir kredi harcar.
 // Yalnızca kişiye ait adresler istenir (info@, satis@ gibi genel adresler değil).
-async function domainSearch(domain, limit = 10) {
-  return people(await hunterGet('/domain-search', { domain, limit: String(limit), type: 'personal' }));
+async function domainSearch(domain, limit = 10, department = '') {
+  return people(await hunterGet('/domain-search', { domain, limit: String(limit), type: 'personal', ...(department ? { department } : {}) }));
+}
+
+// Hedef unvanlardan Hunter'ın bölüm süzgeci çıkarılır. Büyük kurumlarda (üniversite, holding) süzgeçsiz arama ilk on
+// kişiyi rastgele bölümlerden getirir; gerçek denemede 20 üniversitenin 18'inde bilgi işlem yöneticisi yerine başka
+// bölümden biri önerildi, aynı arama bölüm süzgeciyle 11'inde doğru kişiyi buldu. Unvanlar tek bir bölümü
+// göstermiyorsa boş döner (süzgeç uygulanmaz).
+const DEPARTMENTS = [
+  ['it', /bilgi islem|bilgi teknoloj|bilgi sistem|\bbt\b|\bit\b|\bcio\b|\bcto\b|information tech|information system|yazilim|software/],
+  ['finance', /finans|muhasebe|mali isler|\bcfo\b|finance|accounting/],
+  ['hr', /insan kaynak|\bik\b|\bhr\b|human resources/],
+  ['marketing', /pazarlama|marketing|\bcmo\b/],
+  ['sales', /satis|sales/],
+  ['operations', /operasyon|lojistik|depo|tedarik|operations|logistics|supply chain|warehouse/]
+];
+const fold = (s) => String(s || '').toLocaleLowerCase('tr-TR').replace(/ı/g, 'i').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function departmentFor(titles) {
+  const list = String(titles || '').split(',').map((t) => fold(t).trim()).filter(Boolean);
+  const hits = new Set(list.map((t) => (DEPARTMENTS.find(([, re]) => re.test(t)) || [''])[0]));
+  return hits.size === 1 ? [...hits][0] : '';
 }
 
 // Alan adı bilinmeyen şirket için aynı arama şirket adıyla yapılır; Hunter eşleştirdiği alan adını ve kuruluş adını da
@@ -75,4 +94,4 @@ function people({ data }) {
   };
 }
 
-module.exports = { isConfigured, findEmail, verifyEmail, domainSearch, companySearch, toEmailStatus };
+module.exports = { isConfigured, findEmail, verifyEmail, domainSearch, companySearch, toEmailStatus, departmentFor };

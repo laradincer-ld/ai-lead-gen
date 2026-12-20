@@ -116,15 +116,18 @@ A file-by-file map and the rules that must not be loosened are in [CLAUDE.md](CL
 
 Interface text stays Turkish in the source. When the language is English, `public/i18n.js` translates what reaches the screen from a dictionary keyed by the Turkish string (`public/i18n-en.js`); a test fails if a new string has no translation. The English demo also loads English sample data.
 
-The language of the emails is a separate setting in the company profile (Turkish or English). With English selected, Claude is asked to write in English, the footer and opt-out line, reply drafts and the unsubscribe page are English, and the rule-based reply classifier recognises English phrases as well. The instructions to the model stay in one language so that the rules cannot drift apart; only the output language changes. English generation was run once against the real Claude API (three emails with follow-ups and five reply classifications on made-up companies): everything came back in English and only the profile's facts were used. It has not been sent through real Gmail yet.
+The language of the emails is a separate setting in the company profile (Turkish or English). With English selected, Claude is asked to write in English, the footer and opt-out line, reply drafts and the unsubscribe page are English, and the rule-based reply classifier recognises English phrases as well. The instructions to the model stay in one language so that the rules cannot drift apart; only the output language changes.
 
 ## What is real and what is not
 
-- Verified against real services: Google sign-in, Gmail sending and reply reading in test mode, Claude email generation, web research (one run, five companies, all real and source-verified), the campaign agent with Claude and Hunter (two runs, the second with campaign memory).
-- Covered only by fake services so far: follow-up sequences on real Gmail, the mailbox pool with several real accounts, Lusha, Claude on Vertex AI. HubSpot was tried once against a real free account at the client level (company, contact, note, deal, pipeline stages, weekly summary); the full sync path from the app was not.
-- Simulated by design: opens, bounces and replies when Gmail is not connected, everything in the demo, and all data in the prospect pool. None of it is presented as a result. The demo's sample campaign is scripted so the dashboard has something to show: which leads reply is written in the seed script, so the pattern you see there (emails with a hook getting more replies) is an illustration, not a finding.
+| | |
+| --- | --- |
+| Run against the real service | Google sign-in, Gmail sending and reply reading (test mode, mail redirected to a test inbox), Claude email generation in Turkish and English, web research, the campaign agent with Claude and Hunter, HubSpot sync on a free account, Gemini on Vertex AI, the domain check (SPF, DKIM, DMARC) |
+| Not done yet | A campaign sent to real recipients. The first one is prepared; follow-ups on real Gmail and handoff outside test mode will be seen there |
+| Only against fakes | Sending from several real mailboxes, Lusha, Claude on Vertex AI (no quota), Apollo (its search is closed on the free plan) |
+| Simulated by design | Opens, bounces and replies when Gmail is not connected, everything in the demo, and all data in the prospect pool. The demo campaign is scripted: the pattern it shows (emails with a hook get more replies) is an illustration, not a finding |
 
-The full list, including known limits, is at the end of [CLAUDE.md](CLAUDE.md).
+Each real run, with its numbers and what went wrong, is in the [case study](docs/case-study.md#what-i-measured); the full list and known limits are at the end of [CLAUDE.md](CLAUDE.md) (Turkish).
 
 ## How it was made
 

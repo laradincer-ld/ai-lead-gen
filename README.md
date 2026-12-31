@@ -124,7 +124,8 @@ The language of the emails is a separate setting in the company profile (Turkish
 | | |
 | --- | --- |
 | Run against the real service | Google sign-in, Gmail sending and reply reading (test mode, mail redirected to a test inbox), Claude email generation in Turkish and English, web research, the campaign agent with Claude and Hunter, HubSpot sync on a free account, Gemini on Vertex AI, the domain check (SPF, DKIM, DMARC) |
-| Not done yet | A campaign sent to real recipients. The first one is prepared; follow-ups on real Gmail and handoff outside test mode will be seen there |
+| Running now | A first small campaign to real recipients, sent from a Google Workspace mailbox. The first follow-ups went out on schedule through the hourly background job, and the bounce brake paused the mailbox on real bounces until a person resumed it. Results are not in yet and will be written up when the sequence ends |
+| Not done yet | Handoff to a rep outside test mode; it needs a warm reply from that campaign |
 | Only against fakes | Sending from several real mailboxes, Lusha, Claude on Vertex AI (no quota), Apollo (its search is closed on the free plan). The call list's rules and call outcomes mirrored to HubSpot (the card was seen only in the demos, on simulated data; the call brief was run once against real Claude at the model layer, not end to end from the UI). |
 | Simulated by design | Opens, bounces and replies when Gmail is not connected, everything in the demo, and all data in the prospect pool. The demo campaign is scripted: the pattern it shows (emails with a hook get more replies) is an illustration, not a finding |
 

@@ -757,6 +757,7 @@ const app = {
     this.loadDashboard();
     this.loadEmailsTable();
     this.loadResponsesTable();
+    this.loadCallsTable();
     this.loadReportsTable();
     this.renderCampaignIcpCard();
     this.updateNextStepButton();
@@ -1444,7 +1445,7 @@ const app = {
     card.classList.remove('hidden');
     const fmt = iso => iso ? new Date(iso).toLocaleString(LOCALE) : '-';
     const badge = { email_approved: 'badge-email_ready', email_sent: 'badge-sent', email_opened: 'badge-opened', email_bounced: 'badge-bounced',
-      reply_received: 'badge-replied', auto_reply: 'badge-pending', contact_left: 'badge-conflict', contact_active: 'badge-clean' };
+      reply_received: 'badge-replied', auto_reply: 'badge-pending', contact_left: 'badge-conflict', contact_active: 'badge-clean', call_logged: 'badge-opened' };
     const arrow = { out: '→ Giden', in: '← Gelen', internal: '• İç' };
     document.getElementById('history-detail-title').textContent = `${d.company_name}${d.company_domain ? ' · ' + d.company_domain : ''}`;
     document.getElementById('history-contacts').innerHTML = d.contacts.map(c => `
@@ -1467,7 +1468,7 @@ const app = {
           ${e.contact_name ? `<span>· ${esc(e.contact_name)}${e.contact_title ? ` (${esc(e.contact_title)})` : ''}</span>` : ''}
           ${e.campaign_name ? `<span>· Kampanya: ${esc(e.campaign_name)}</span>` : ''}
           ${e.scenario ? `<span>· Senaryo: ${esc(e.scenario)}</span>` : ''}
-          ${e.category ? `<span>· Sınıf: ${esc(e.category)}</span>` : ''}
+          ${e.category ? (e.event_type === 'call_logged' ? `<span>· Sonuç: ${esc(e.category)}</span>` : `<span>· Sınıf: ${esc(e.category)}</span>`) : ''}
           ${e.rep ? `<span>· Temsilci: ${esc(e.rep)}</span>` : ''}
           ${e.source === 'simulation' ? '<span>· simülasyon</span>' : ''}
           ${e.note ? `<span>· ${esc(e.note)}</span>` : ''}
@@ -2921,7 +2922,7 @@ const app = {
     }
     const src = OPTOUT_SOURCE;
     // Bağlantıyla çıkış bir yanıt değildir; yine de Yanıt Yönetimi'nde ve lead satırında görünmesi için tablolar yenilenir.
-    if (this.leads) { this.renderLeadsTable(); this.loadResponsesTable(); }
+    if (this.leads) { this.renderLeadsTable(); this.loadResponsesTable(); this.loadCallsTable(); }
     const tbody = document.getElementById('suppression-table');
     document.getElementById('suppression-count').textContent = `${this._suppression.length} adres`;
     tbody.innerHTML = this._suppression.length ? this._suppression.map(s => `<tr>
@@ -3014,7 +3015,7 @@ const app = {
       }
       const note = document.getElementById('replies-auto-note');
       if (note) note.textContent = ' Gmail yanıtları birkaç dakikada bir kendiliğinden kontrol edilir; bu sayfayı yenilemeniz gerekmez.';
-    } else this.loadSequences();
+    } else this.loadSequences().then(() => { if (this.leads) this.loadCallsTable(); });
   },
 
   async disconnectGmail(email) {
@@ -3365,6 +3366,154 @@ const app = {
 
   toggleReplyAttachment(id, on) {
     if (on) this._replyAttach.add(id); else this._replyAttach.delete(id);
+  },
+
+  // ── Arama listesi: mail dizisi bitmiş, yanıt vermemiş kişiler ──
+  // Kimin listeye gireceği ve sonucun kayda nasıl işleneceği rules.js'tedir (callList, applyCall). Uygulama aramaz;
+  // sonuç lead'in durumunu ve mail metriklerini değiştirmez, firma geçmişine `call_logged` olarak yazılır.
+  loadCallsTable() {
+    const tbody = document.getElementById('calls-table');
+    if (!tbody) return;
+    const { mode, todo, done } = Rules.callList(this.leads, { sequences: this._sequences, isSuppressed: e => this.isSuppressed(e) });
+    const when = iso => iso ? new Date(iso).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    const canWrite = this.aiConfigured && store.serverMode && !store.demo;
+    document.getElementById('calls-count').textContent = todo.length ? String(todo.length) : '';
+    document.getElementById('calls-note').textContent = mode === 'sim' && (todo.length || done.length) ? 'Simülasyon: bu kişilere gerçekte mail gönderilmedi.' : '';
+    document.getElementById('calls-empty').classList.toggle('hidden', todo.length > 0);
+    // Tablo her yenilemede baştan çizilir (yanıt kontrolü birkaç dakikada bir çalışır): seçilmiş sonuç korunur ve
+    // liste boş bir seçenekle başlar, yoksa yenilemeden sonra "Sonucu kaydet" ilk seçeneği (toplantı) kaydederdi.
+    const chosen = {};
+    for (const { lead: l } of todo) { const el = document.getElementById(`call-outcome-${l.id}`); if (el && Rules.CALL_OUTCOMES[el.value]) chosen[l.id] = el.value; }
+    const options = id => '<option value="">Sonuç seçin…</option>' + Object.entries(Rules.CALL_OUTCOMES)
+      .map(([k, v]) => `<option value="${k}"${chosen[id] === k ? ' selected' : ''}>${esc(v.label)}</option>`).join('');
+    const fact = (label, value) => value ? `<div style="font-size:13.5px"><span style="color:var(--text-secondary)">${label}</span> <span data-no-i18n>${esc(value)}</span></div>` : '';
+    tbody.innerHTML = todo.map(({ lead: l, last, calls, stopped, due, later }) => {
+      const b = l.call_brief;
+      const tel = String(l.phone || '').replace(/[^\d+]/g, '');
+      const lastMeta = last && Rules.CALL_OUTCOMES[last.outcome];
+      return `
+      <tr>
+        <td><strong data-no-i18n>${esc(l.company_name)}</strong>${stopped ? '<div style="font-size:13px;color:var(--text-secondary)">Takip dizisi yarıda durduruldu</div>' : ''}</td>
+        <td><span data-no-i18n>${esc(l.contact_name || '')} ${esc(l.contact_surname || '')}</span><div style="font-size:13px;color:var(--text-secondary)" data-no-i18n>${esc(l.title || '')}</div></td>
+        <td style="white-space:nowrap">${l.phone
+          ? `<a href="tel:${esc(tel)}" data-no-i18n>${esc(l.phone)}</a><div><button class="link-btn" onclick="app.editLeadPhone(${l.id})">Değiştir</button></div>`
+          : `<button class="link-btn" onclick="app.editLeadPhone(${l.id})">Numara ekle</button>`}</td>
+        <td style="max-width:380px">
+          ${fact('Mail konusu:', l.ai_email_subject)}${fact('Kanca:', l.hook && l.hook.text)}${fact('Vurgulanan sorun:', l.pain_text)}
+          ${b ? `<div style="margin-top:8px;font-size:13.5px" data-no-i18n>
+            <div><strong>${esc(b.opening)}</strong></div>
+            ${(b.questions || []).length ? `<ul style="margin:6px 0 6px 18px">${b.questions.map(q => `<li>${esc(q)}</li>`).join('')}</ul>` : ''}
+            ${b.objection ? `<div><em>${esc(b.objection)}</em> → ${esc(b.response || '')}</div>` : ''}
+          </div>` : ''}
+          ${canWrite ? `<div style="margin-top:6px"><button class="link-btn" onclick="app.writeCallBrief(${l.id})">${b ? 'Konuşma notunu yeniden yaz' : 'Konuşma notu yaz (Claude)'}</button></div>` : ''}
+        </td>
+        <td style="font-size:13.5px">${last
+          ? `<span class="badge ${lastMeta ? lastMeta.badge : 'badge-pending'}">${esc(lastMeta ? lastMeta.label : last.outcome)}</span>
+             <div style="color:var(--text-secondary)">${esc(when(last.at))} · ${calls} arama</div>
+             ${last.callback_at ? `<div>${due ? '<span class="badge badge-conflict">Bugün aranacak</span>' : `Tekrar aranacak: ${esc(when(last.callback_at + 'T12:00:00'))}`}</div>` : ''}
+             ${last.note ? `<div data-no-i18n>${esc(last.note)}</div>` : ''}`
+          : '<span style="color:var(--text-secondary)">Henüz aranmadı</span>'}</td>
+        <td style="white-space:nowrap">
+          <select id="call-outcome-${l.id}" class="form-control" style="min-width:170px">${options(l.id)}</select>
+          <div style="margin-top:6px"><button class="btn btn-sm btn-outline" onclick="app.promptCall(${l.id})">Sonucu kaydet</button></div>
+        </td>
+      </tr>`;
+    }).join('');
+    document.getElementById('calls-done-wrap').classList.toggle('hidden', done.length === 0);
+    document.getElementById('calls-done').innerHTML = done.map(({ lead: l, last }) => {
+      const meta = Rules.CALL_OUTCOMES[last.outcome] || { badge: 'badge-pending', label: last.outcome };
+      return `<li><strong data-no-i18n>${esc(l.company_name)}</strong> · <span data-no-i18n>${esc(l.contact_name || '')} ${esc(l.contact_surname || '')}</span>
+        <span class="badge ${meta.badge}">${esc(meta.label)}</span> <span style="color:var(--text-secondary)">${esc(when(last.at))}</span>${last.note ? ` · <span data-no-i18n>${esc(last.note)}</span>` : ''}</li>`;
+    }).join('');
+  },
+
+  // Seçilen sonucu, isteğe bağlı notu ve "tekrar aranacak" için tarihi sorar.
+  promptCall(id) {
+    const sel = document.getElementById(`call-outcome-${id}`);
+    const outcome = (sel && sel.value) || '';
+    if (!Rules.CALL_OUTCOMES[outcome]) return this.toast('Önce arama sonucunu seçin', 'error');
+    let callbackAt = null;
+    if (outcome === 'callback') {
+      const text = prompt('Ne zaman tekrar aransın? (GG.AA.YYYY)\n\nBoş bırakırsanız tarih kaydedilmez.', '');
+      if (text === null) return;
+      if (text.trim()) {
+        const m = text.trim().match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/);
+        callbackAt = m && `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+        if (!callbackAt || !Rules.validDay(callbackAt)) return this.toast('Tarih GG.AA.YYYY biçiminde olmalı', 'error');
+      }
+    }
+    const note = prompt('Görüşme notu (isteğe bağlı):', '');
+    if (note === null) return;
+    this.logCall(id, outcome, note, callbackAt);
+  },
+
+  logCall(id, outcome, note, callbackAt) {
+    const all = store.getLeads();
+    const lead = all.find(l => l.id === id);
+    if (!lead) return;
+    const r = Rules.applyCall(lead, { outcome, note, callback_at: callbackAt });
+    if (!r) return this.toast('Geçersiz arama sonucu', 'error');
+    store.saveLeads(all);
+    this.refreshAll();
+    this.toast(`Arama kaydedildi: ${r.label}`);
+    // Simülasyonla "gönderilmiş" lead'in araması da simülasyon sayılır: CRM'e gerçek kayıt gibi aktarılmaz.
+    interactionLog.log([interactionLog.event(lead, 'call_logged', { direction: 'out', category: r.label, note: r.note, ...(lead.send_mode ? {} : { source: 'simulation' }) })]);
+  },
+
+  editLeadPhone(id) {
+    const lead = store.getLeads().find(l => l.id === id);
+    if (!lead) return;
+    const text = prompt('Telefon numarası:\n\nBoş bırakırsanız numara silinir.', lead.phone || '');
+    if (text === null) return;
+    if (!this.saveLeadPhone(id, text)) this.toast('Telefon yalnızca rakam, boşluk ve + ( ) - içerebilir', 'error');
+  },
+
+  // Yalnızca rakam, boşluk ve + ( ) - . kabul edilir; numara `tel:` bağlantısına ve CSV'ye girer.
+  saveLeadPhone(id, text) {
+    const value = String(text || '').trim();
+    if (value && !/^\+?[\d\s().-]{6,25}$/.test(value)) return false;
+    const all = store.getLeads();
+    const lead = all.find(l => l.id === id);
+    if (!lead) return false;
+    lead.phone = value || null;
+    store.saveLeads(all);
+    this.refreshAll();
+    return true;
+  },
+
+  // Konuşma notunu Claude yazar (sunucu); modele kişi adı, e-posta, telefon ve mail gövdesi gitmez. Not lead kaydında saklanır.
+  async writeCallBrief(id) {
+    const lead = store.getLeads().find(l => l.id === id);
+    if (!lead || !this.aiConfigured || !store.serverMode || store.demo) return;
+    // Kancadaki özel adlar ve kişinin kendi adı, soyadı, adresi maskelenir: konu ve kanca kullanıcı tarafından düzenlenebilir.
+    const own = [['[[KISI_EPOSTA]]', lead.email], ['[[KISI_AD_SOYAD]]', `${lead.contact_name || ''} ${lead.contact_surname || ''}`.trim()],
+      ['[[KISI_SOYAD]]', lead.contact_surname], ['[[KISI_AD]]', lead.contact_name]].filter(([, v]) => String(v || '').trim().length >= 3);
+    const priv = [...Object.entries((lead.hook && lead.hook.private) || {}), ...own];
+    const mask = t => priv.reduce((s, [token, name]) => String(s).split(name).join(token), t);
+    const unmask = t => priv.reduce((s, [token, name]) => String(s).split(token).join(name), String(t || ''));
+    const steps = this._sequences[lead.gmail_thread_id] || [];
+    const first = Rules.parseWhen(lead.sent_at);
+    this.toast('Konuşma notu Claude ile yazılıyor…', 'info');
+    try {
+      const res = await fetch('/api/calls/brief', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lead: { company_name: lead.company_name, sector: trSector(lead.sector), city: lead.city, title: lead.title,
+          subject: mask(lead.ai_email_subject || ''), hook: lead.hook ? mask(lead.hook.text || '') : '', pain: mask(lead.pain_text || ''),
+          mails: 1 + (steps.length ? new Set(steps.filter(s => s.status === 'sent').map(s => s.step)).size : lead.followups_enabled === false ? 0 : (lead.followups || []).length),
+          days: first === null ? 0 : Math.max(0, Math.floor((Date.now() - first) / 86400000)) } }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Sunucu hatası (${res.status})`);
+      const all = store.getLeads(); // beklerken yapılan değişiklikler ezilmesin
+      const l = all.find(x => x.id === id);
+      if (!l) return;
+      l.call_brief = { opening: unmask(data.opening), questions: (data.questions || []).map(unmask), objection: unmask(data.objection), response: unmask(data.response),
+        model: data.model || null, at: new Date().toISOString() };
+      store.saveLeads(all);
+      this.refreshAll();
+      this.toast('Konuşma notu yazıldı');
+      this.checkAiStatus();
+    } catch (e) {
+      this.toast(`Konuşma notu yazılamadı: ${e.message}`, 'error');
+    }
   },
 
   // ── Yanıt döngüsü: hatırlatma, yönlendirilen kişi, cevabı uygulamadan gönderme ──

@@ -3,7 +3,8 @@ const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { startServer } = require('./helpers/server');
 
-const monthsAgo = (n) => { const d = new Date(); d.setMonth(d.getMonth() - n); return d.toISOString().slice(0, 10); };
+// Ayın 15'i: ayın 31'inde çalışınca "3 ay önce" bir sonraki aya taşmasın (30 çeken aylar).
+const monthsAgo = (n) => { const d = new Date(); d.setDate(15); d.setMonth(d.getMonth() - n); return d.toISOString().slice(0, 10); };
 const person = (id, org, title = 'Operasyon Müdürü') => ({ id, first_name: `Ad${id}`, title, organization: { name: org } });
 const match = (id, org, over = {}) => ({
   id, first_name: `Ad${id}`, last_name: `Soyad${id}`, title: 'Operasyon Müdürü', email: `ad${id}@${org.primary_domain}`, email_status: 'verified',

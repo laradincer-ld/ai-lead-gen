@@ -619,6 +619,35 @@
         </div>
       </div>
 
+      <div class="card" id="calls-card">
+        <div class="card-header">
+          <h3>Arama Listesi</h3>
+          <span class="badge badge-pending" id="calls-count"></span>
+        </div>
+        <div class="card-body">
+          <p style="font-size:13px;color:var(--text-secondary);margin-bottom:16px">
+            Mail dizisi bitmiş ve yanıt vermemiş kişiler. Uygulama kimseyi aramaz: aramayı temsilci yapar ve sonucu burada işaretler. Sonuç firma geçmişine yazılır; mail metriklerini ve yanıt oranını değiştirmez.
+            <span id="calls-note"></span>
+          </p>
+          <div class="table-container">
+            <table>
+              <thead>
+                <tr><th>Firma</th><th>Kişi</th><th>Telefon</th><th>Konuşma notu</th><th>Son arama</th><th>Arama sonucu</th></tr>
+              </thead>
+              <tbody id="calls-table"></tbody>
+            </table>
+          </div>
+          <div id="calls-empty" class="empty-state hidden">
+            <h3>Aranacak kişi yok</h3>
+            <p>Kişiler, son takip mailinden iki gün sonra hâlâ yanıt vermemişse burada listelenir.</p>
+          </div>
+          <details id="calls-done-wrap" class="hidden" style="margin-top:16px">
+            <summary style="cursor:pointer;font-size:14px">Sonuçlanan aramalar</summary>
+            <ul id="calls-done" style="margin:12px 0 0 18px;font-size:14px"></ul>
+          </details>
+        </div>
+      </div>
+
       <div class="card">
         <details>
         <summary class="card-header" style="cursor:pointer"><h3>Gmail dışından gelen yanıtı elle ekle (WhatsApp, telefon, LinkedIn…)</h3></summary>

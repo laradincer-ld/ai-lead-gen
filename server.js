@@ -233,7 +233,9 @@ const HISTORY_EVENTS = {
   email_bounced: 'Mail ulaşmadı (bounce)', reply_received: 'Yanıt geldi', reply_sent: 'Yanıta cevap gönderildi', auto_reply: 'Otomatik yanıt (ofis dışı)',
   contact_left: 'Kişi şirketten ayrıldı', contact_active: 'Ayrıldı işareti geri alındı',
   opt_out: 'Listeden çıkma talebi (bir daha yazılmaz)', opt_out_revoked: 'Listeden çıkma kaydı geri alındı',
-  handoff: 'Satış temsilcisine devredildi (tanıştırma maili)', rep_changed: 'Temsilci elle değiştirildi'
+  handoff: 'Satış temsilcisine devredildi (tanıştırma maili)', rep_changed: 'Temsilci elle değiştirildi',
+  // Arama listesinden işaretlenen telefon araması: sonucu `category`, temsilcinin notu `note` alanında durur.
+  call_logged: 'Telefon araması'
 };
 const HISTORY_FIELDS = ['profile_id', 'company_key', 'company_name', 'company_domain', 'campaign_id', 'campaign_name', 'lead_id',
   'contact_key', 'contact_name', 'contact_title', 'contact_email', 'event_type', 'direction', 'subject', 'body', 'scenario',
@@ -1176,6 +1178,34 @@ app.post('/api/replies/classify', wrap(async (req, res) => {
   }
 }));
 
+// ── Arama listesi: telefon görüşmesi için konuşma notu (Claude) ──
+// Sunucu hiçbir şeyi kaydetmez; notu tarayıcı lead kaydına yazar. Modele yalnızca firma düzeyindeki alanlar ve
+// unvan gider: kişi adı, e-posta, telefon ve mail gövdesi (hitap ve imza taşır) gitmez. Günlük AI sınırına dahildir.
+app.post('/api/calls/brief', wrap(async (req, res) => {
+  if (!llm.isConfigured()) return res.status(400).json({ error: llm.missing(), code: 'AI_NOT_CONFIGURED' });
+  const lead = (req.body && req.body.lead) || {};
+  // İkinci katman: tarayıcı kişinin adını maskeler; e-posta ve telefon biçimindeki her şey burada da silinir.
+  const str = (v, n = 300) => String(v || '').replace(/[^\s<>()]+@[^\s<>()]+\.[^\s<>()]+/g, '[e-posta]').replace(/\+?\d[\d\s().-]{8,}\d/g, (m) => (m.replace(/\D/g, '').length >= 10 ? '[telefon]' : m)).slice(0, n);
+  if (!str(lead.company_name).trim()) return res.status(400).json({ error: 'lead.company_name gerekli' });
+  const company = await loadCompany();
+  if (!company || !company.name) return res.status(400).json({ error: 'Önce Şirket Profili kaydedilmeli', code: 'NO_COMPANY' });
+  if (await aiUsedLast24h() >= aiLimit()) {
+    return res.status(429).json({ error: `Son 24 saatte ${aiLimit()} AI işlemi yapıldı; günlük harcama sınırı doldu`, code: 'AI_DAILY_LIMIT' });
+  }
+  try {
+    const out = await llm.callBrief({ company, lead: {
+      company_name: str(lead.company_name, 200), sector: str(lead.sector, 100), city: str(lead.city, 100), title: str(lead.title, 200),
+      subject: str(lead.subject, 300), hook: str(lead.hook, 500), pain: str(lead.pain, 500),
+      mails: Math.min(9, Math.max(0, Number(lead.mails) || 0)), days: Math.min(999, Math.max(0, Number(lead.days) || 0)) } });
+    await db.run('INSERT INTO ai_usage (kind, model, created_at) VALUES (?, ?, ?)', ['call_brief', out.model || null, new Date().toISOString()]);
+    res.json(out);
+  } catch (e) {
+    const d = llm.describeError(e);
+    if (d.status >= 500) console.error('Konuşma notu:', e);
+    res.status(d.status).json({ error: d.error });
+  }
+}));
+
 // ── Apollo (real lead data) ──
 app.get('/api/apollo/status', (req, res) => {
   res.json({ configured: Boolean(process.env.APOLLO_API_KEY), lusha_configured: lusha.isConfigured(),
@@ -1949,7 +1979,7 @@ app.get('/api/crm/status', (req, res) => res.json({ provider: 'hubspot', configu
 // e-postası biliniyorsa HubSpot'ta o kişiye (ve firmasına) not olarak yazılır. Kaynak silinmez geçmiş tablosudur:
 // olay nereden yazılmış olursa olsun (tarayıcı ya da arka plan görevi) aktarılır ve her olay yalnızca bir kez gider
 // (crm_log). Geçici hatalarda (ağ, hız sınırı, yetki) olay işaretlenmez, sonraki turda yeniden denenir.
-const CRM_EVENTS = ['email_sent', 'reply_received', 'reply_sent', 'email_bounced', 'auto_reply', 'opt_out', 'opt_out_revoked', 'contact_left', 'contact_active', 'handoff', 'rep_changed'];
+const CRM_EVENTS = ['email_sent', 'reply_received', 'reply_sent', 'email_bounced', 'auto_reply', 'opt_out', 'opt_out_revoked', 'contact_left', 'contact_active', 'handoff', 'rep_changed', 'call_logged'];
 let crmMirroring = null;
 function mirrorHistoryToCrm(limit = 25) {
   if (!hubspot.isConfigured()) return Promise.resolve({ synced: 0 });
@@ -1969,7 +1999,7 @@ function mirrorHistoryToCrm(limit = 25) {
       const parts = String(h.contact_name || '').trim().split(/\s+/).filter(Boolean);
       const lastName = parts.length > 1 ? parts.pop() : '';
       const text = [`${HISTORY_EVENTS[h.event_type] || h.event_type}${h.note ? ` (${h.note})` : ''}`, h.campaign_name ? `Kampanya: ${h.campaign_name}` : '',
-        h.category ? `Sınıf: ${h.category}` : '', h.subject ? `Konu: ${h.subject}` : '', h.body ? `\n${h.body}` : ''].filter(Boolean).join('\n');
+        h.category ? `${h.event_type === 'call_logged' ? 'Sonuç' : 'Sınıf'}: ${h.category}` : '', h.subject ? `Konu: ${h.subject}` : '', h.body ? `\n${h.body}` : ''].filter(Boolean).join('\n');
       try {
         const companyId = await hubspot.upsertCompany({ name: String(h.company_name || '').slice(0, 200), domain: String(h.company_domain || '').toLowerCase().slice(0, 200) });
         const contactId = await hubspot.upsertContact({ email, firstName: parts.join(' ').slice(0, 100), lastName: lastName.slice(0, 100), jobTitle: String(h.contact_title || '').slice(0, 150) }, companyId);

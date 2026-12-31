@@ -308,7 +308,94 @@ function weeklyDigest({ leads, company, icp, crm, now } = {}) {
   return { mode, at: new Date(at).toISOString(), quarter, week, waiting, handoffs, goal, crm: crm || null, recs };
 }
 
+// ── Arama listesi ──
+// Mail dizisi bitmiş ve yanıt vermemiş kişiler telefonla aranır. Liste yalnızca öneridir: aramayı temsilci yapar,
+// sonucu kendisi işaretler. Arama sonucu lead'in durumunu ve mail metriklerini DEĞİŞTİRMEZ (yanıt oranı maillerin
+// yanıt oranıdır); `lead.calls` dizisine eklenir ve firma geçmişine `call_logged` olayı olarak yazılır.
+// `final`: bu sonuçtan sonra kişi listeden düşer. Ulaşılamayan ve "tekrar ara" denen kişi listede kalır.
+const CALL_OUTCOMES = {
+  meeting: { label: 'Toplantı alındı', final: true, badge: 'badge-clean' },
+  interested: { label: 'Görüşüldü, ilgileniyor', final: true, badge: 'badge-replied' },
+  not_interested: { label: 'Görüşüldü, ilgilenmiyor', final: true, badge: 'badge-conflict' },
+  no_answer: { label: 'Ulaşılamadı', final: false, badge: 'badge-pending' },
+  callback: { label: 'Tekrar aranacak', final: false, badge: 'badge-pending' }
+};
+// Son takipten sonra aramadan önce beklenen gün: alıcıya yanıtlaması için süre bırakılır.
+const CALL_WAIT_DAYS = 2;
+const DAY_MS = 86400000;
+// Bu gerekçelerle duran dizide kişi aranmaz: yanıt, bounce, ret ya da devir lead kaydına henüz işlenmemiş olabilir.
+const CALL_BLOCKING_REASONS = ['reply', 'bounce', 'opt_out', 'handoff', 'kişi ayrıldı'];
+
+// Kişinin mail dizisi bitti mi? `rows`: sunucudaki zamanlanmış takip satırları (o konuşmanın); yoksa boş dizi.
+// basis: 'sequence' (sunucu kayıtlarından), 'elapsed' (kayıt yok, geçen süreden), 'sim' (simülasyon: takip hiç gitmez).
+function sequenceDone(lead, rows, now) {
+  const at = now || Date.now();
+  if (!lead.send_mode) return { done: true, basis: 'sim' };
+  const latest = {};
+  (rows || []).forEach(r => { latest[r.step] = r; }); // yeniden gönderimde son satır geçerlidir
+  const list = Object.values(latest);
+  if (list.length) {
+    if (list.some(r => r.status === 'scheduled')) return { done: false, basis: 'sequence' };
+    if (list.some(r => r.status !== 'sent' && CALL_BLOCKING_REASONS.includes(r.reason))) return { done: false, basis: 'sequence' };
+    const last = Math.max(0, ...list.filter(r => r.status === 'sent').map(r => parseWhen(r.sent_at) || 0), parseWhen(lead.sent_at) || 0);
+    return { done: at >= last + CALL_WAIT_DAYS * DAY_MS, basis: 'sequence', stopped: list.some(r => r.status !== 'sent') };
+  }
+  const first = parseWhen(lead.sent_at);
+  if (first === null) return { done: false, basis: 'elapsed' };
+  const days = lead.followups_enabled === false ? [] : (lead.followups || []).map(f => Number(f.day) || 0);
+  return { done: at >= first + (Math.max(0, ...days) + CALL_WAIT_DAYS) * DAY_MS, basis: 'elapsed' };
+}
+
+// ctx: { sequences: { <gmail_thread_id>: [satır] }, isSuppressed: e-posta → bool, now }.
+// Gönderim havuzu kuralı burada da geçerlidir: gerçek gönderim varsa simülasyon leadleri listeye girmez.
+function callList(leads, ctx) {
+  const c = ctx || {};
+  const at = c.now || Date.now();
+  // "Bugün" Türkiye saatine göredir (parseWhen ile aynı sabit +3): geri arama tarihi yerel takvim günüdür.
+  const today = new Date(at + 3 * 3600000).toISOString().slice(0, 10);
+  const { mode, pool } = sendPool(leads || []);
+  const todo = [], done = [];
+  for (const l of pool) {
+    if (!['sent', 'opened'].includes(l.status) || l.do_not_contact || l.contact_left || l.handoff) continue;
+    if (c.isSuppressed && l.email && c.isSuppressed(l.email)) continue;
+    const calls = Array.isArray(l.calls) ? l.calls : [];
+    const last = calls[calls.length - 1] || null;
+    if (last && CALL_OUTCOMES[last.outcome] && CALL_OUTCOMES[last.outcome].final) { done.push({ lead: l, last, calls: calls.length }); continue; }
+    const seq = sequenceDone(l, (c.sequences || {})[l.gmail_thread_id], at);
+    if (!seq.done) continue;
+    const due = Boolean(last && last.outcome === 'callback' && last.callback_at && last.callback_at <= today);
+    const later = Boolean(last && last.outcome === 'callback' && last.callback_at && last.callback_at > today);
+    todo.push({ lead: l, last, calls: calls.length, basis: seq.basis, stopped: Boolean(seq.stopped), due, later });
+  }
+  // Günü gelen geri aramalar en üstte; sonra hiç aranmamışlar, ulaşılamayanlar, ileri tarihli geri aramalar.
+  const rank = x => x.due ? 0 : !x.last ? 1 : x.later ? 3 : 2;
+  todo.sort((a, b) => rank(a) - rank(b) || String(a.last && a.last.callback_at || '').localeCompare(String(b.last && b.last.callback_at || '')));
+  return { mode, todo, done };
+}
+
+// Arama sonucunu lead kaydına ekler (kaydı değiştirir) ve geçmiş olayı için metinleri döndürür. Geçersiz sonuçta null.
+// Takvimde var olan bir gün mü (31.02 gibi tarihleri JS bir sonraki aya kaydırır, onları reddeder).
+function validDay(v) {
+  const s = String(v || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(s + 'T00:00:00Z');
+  return !isNaN(d) && d.toISOString().slice(0, 10) === s;
+}
+
+// in: { outcome, note, callback_at (YYYY-AA-GG; yalnızca 'callback'), at (ISO) }.
+function applyCall(lead, input) {
+  const i = input || {};
+  const meta = CALL_OUTCOMES[i.outcome];
+  if (!meta) return null;
+  const cb = i.outcome === 'callback' && validDay(i.callback_at) ? i.callback_at : null;
+  const entry = { at: i.at || new Date().toISOString(), outcome: i.outcome, note: String(i.note || '').trim().slice(0, 500) };
+  if (cb) entry.callback_at = cb;
+  lead.calls = [...(Array.isArray(lead.calls) ? lead.calls : []), entry];
+  return { entry, label: meta.label, final: meta.final,
+    note: [entry.note, cb ? `tekrar aranacak: ${cb.split('-').reverse().join('.')}` : ''].filter(Boolean).join(' · ') };
+}
+
 return { fold, SECTOR_SYN, REPLY_RULES, REPLY_META, classifyReply, repsFromText, ANADOLU_AREAS, AVRUPA_AREAS, assignRepFor, applyReply,
   sendPool, LEARN_MIN_SAMPLE, replyOutcomes, checkIcpSuggestion, icpSuggestions, applyIcpSuggestions,
-  DIGEST_STALE_DAYS, quarterOf, parseWhen, weeklyDigest };
+  DIGEST_STALE_DAYS, quarterOf, parseWhen, weeklyDigest, CALL_OUTCOMES, CALL_WAIT_DAYS, sequenceDone, callList, applyCall, validDay };
 });

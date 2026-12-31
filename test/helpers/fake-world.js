@@ -161,7 +161,8 @@ function anthropicReply(init, via) {
   const sys = String(body.system);
   const kind = agentic ? 'agent' : searching ? (sys.includes('web sitesini inceleyen') ? 'site' : 'research') : sys.includes('web sitesi incelemesindeki') ? 'site_extract'
     : sys.includes('pazar araştırması metnindeki') ? 'research_extract'
-    : String(body.system).includes('sütunlarını eşleştiriyorsun') ? 'csv' : sys.includes('yanıt sonuçlarını inceleyen') ? 'icp_learn' : isReply ? 'reply' : 'email';
+    : String(body.system).includes('sütunlarını eşleştiriyorsun') ? 'csv' : sys.includes('yanıt sonuçlarını inceleyen') ? 'icp_learn'
+    : sys.includes('telefon konuşma notu hazırlıyorsun') ? 'call_brief' : isReply ? 'reply' : 'email';
   state.ai.calls.push({ kind, model: body.model, system: String(body.system), user, tools: body.tools || null, turns: body.messages.length,
     betas: init.headers ? new Headers(init.headers).get('anthropic-beta') : null, fallbacks: body.fallbacks === undefined ? null : body.fallbacks, output_config: body.output_config || null, ...via });
   const reply = (content, extra = {}) => json({ id: 'msg_test', type: 'message', role: 'assistant', model: body.model, stop_reason: 'end_turn', stop_details: null,
@@ -192,6 +193,7 @@ function anthropicReply(init, via) {
   if (next && next.status) return json({ type: 'error', error: { type: next.type || 'api_error', message: next.error || 'hata' } }, next.status);
   let out = next && next.output;
   if (!out && kind === 'icp_learn') out = state.ai.icpLearn;
+  if (!out && kind === 'call_brief') out = { opening: 'Sahte açılış cümlesi.', questions: ['Birinci soru?', 'İkinci soru?'], objection: 'Zamanımız yok.', response: 'Kısa tutacağım.' };
   if (!out && isReply) {
     out = /görüş|toplantı|demo/i.test(user) ? { category: 'interested', reason: 'Görüşme istiyor.', draft_paragraphs: ['Teşekkürler, [gün/saat] uygun mu?'] }
       : /fiyat|teklif/i.test(user) ? { category: 'info', reason: 'Fiyat bilgisi istiyor.', draft_paragraphs: ['[fiyat bilgisi] ekte.'] }

@@ -20,7 +20,7 @@
   // Desenle çevrilen sayılı metinlerde İngilizce tekil: "1 leads" → "1 lead".
   const SINGULAR = { emails: 'email', leads: 'lead', replies: 'reply', companies: 'company', addresses: 'address', people: 'person',
     prospects: 'prospect', customers: 'customer', records: 'record', mailboxes: 'mailbox', 'follow-ups': 'follow-up', decisions: 'decision',
-    campaigns: 'campaign', contacts: 'contact', months: 'month', hours: 'hour', days: 'day', researches: 'research', steps: 'step', lookups: 'lookup' };
+    campaigns: 'campaign', contacts: 'contact', months: 'month', hours: 'hour', days: 'day', researches: 'research', steps: 'step', lookups: 'lookup', calls: 'call' };
   const SINGULAR_RE = new RegExp(`(^|[^\\d.,/])1 ((?:[a-z-]+ ){0,2}?)(${Object.keys(SINGULAR).join('|')})\\b`, 'g');
   const singular = (s) => s.replace(SINGULAR_RE, (m, before, mid, word) => `${before}1 ${mid}${SINGULAR[word]}`);
 

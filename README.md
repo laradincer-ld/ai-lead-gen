@@ -2,7 +2,7 @@
 
 An outbound sales workspace for a small B2B team: define who you sell to, find the companies and people, write a personal first email and two follow-ups with Claude, approve every message yourself, send from a pool of Gmail mailboxes, and route the replies to the right sales rep.
 
-It is a working application, not a prototype of one screen: about 430 automated tests, a deployment on Cloud Run with PostgreSQL, and a public read-only demo.
+It is a working application, not a prototype of one screen: about 450 automated tests, a deployment on Cloud Run with PostgreSQL, and a public read-only demo.
 
 **Try it (no sign-in, sample data, nothing is sent):**
 
@@ -41,6 +41,7 @@ Company profile → ICP → find leads → overlap check → AI email + 2 follow
 | Approval and sending | Nothing leaves without a person approving it. Follow-ups are approved together with the first email and go out in the same Gmail thread if there is no reply. |
 | Replies | A background job reads replies, classifies them (interested, wants information, later, wrong person, not interested, unsubscribe, auto-reply), assigns a rep, drafts an answer and opens a HubSpot deal for warm replies. |
 | Handoff | The BDR introduces the assigned rep in the same thread; later customer replies are forwarded to the rep. |
+| Call list | Contacts whose email sequence finished without a reply are listed for a phone call. The app calls no one: the rep calls, and records the outcome (meeting booked, spoke, no answer, call back on a date). Claude can write a short call brief from the company profile; it never sees the contact's name, address or number. Outcomes go to the company history and to HubSpot as notes, and do not change the email reply rate. |
 | Campaign agent | You write the goal in one sentence. Claude researches companies, changes its approach when results are weak, looks up decision makers and returns a list with its reasoning. It cannot send or save anything. |
 | Dashboard | A campaign funnel (lead → email ready → approved → sent → delivered → reply → positive reply → handed off) with the conversion at each step, and a "what works" table that breaks reply rate down by hook, sector, title, email engine or sending mailbox. Rows with fewer than five delivered emails are flagged as a small sample. |
 | Learning from replies | The ICP page can turn send results into ICP suggestions: which sectors and titles outside the ICP reply positively, and which ones inside it never do. The numbers are computed in code; with real sends Claude adds a reading of the table, and the server re-checks every suggestion it makes against the table. Suggestions only fill the form; the ICP changes when you save it. |
@@ -99,7 +100,7 @@ npm run demo:en
 npm test
 ```
 
-About 430 tests in roughly ten seconds. A fake layer loaded into the server process imitates Google OAuth, Gmail, Claude, Apollo, Lusha, Hunter and HubSpot in memory; any unknown outbound address fails the test, so the suite cannot reach a real service or spend credits. The browser script runs in Node against a fake DOM, which is how the business rules and the end-to-end flow are covered without a browser.
+About 450 tests in roughly ten seconds. A fake layer loaded into the server process imitates Google OAuth, Gmail, Claude, Apollo, Lusha, Hunter and HubSpot in memory; any unknown outbound address fails the test, so the suite cannot reach a real service or spend credits. The browser script runs in Node against a fake DOM, which is how the business rules and the end-to-end flow are covered without a browser.
 
 ## How it is built
 
@@ -124,7 +125,7 @@ The language of the emails is a separate setting in the company profile (Turkish
 | --- | --- |
 | Run against the real service | Google sign-in, Gmail sending and reply reading (test mode, mail redirected to a test inbox), Claude email generation in Turkish and English, web research, the campaign agent with Claude and Hunter, HubSpot sync on a free account, Gemini on Vertex AI, the domain check (SPF, DKIM, DMARC) |
 | Not done yet | A campaign sent to real recipients. The first one is prepared; follow-ups on real Gmail and handoff outside test mode will be seen there |
-| Only against fakes | Sending from several real mailboxes, Lusha, Claude on Vertex AI (no quota), Apollo (its search is closed on the free plan) |
+| Only against fakes | Sending from several real mailboxes, Lusha, Claude on Vertex AI (no quota), Apollo (its search is closed on the free plan). The call list's rules and the call-brief endpoint, and call outcomes mirrored to HubSpot (the card itself was only seen in the local demo, on simulated data). |
 | Simulated by design | Opens, bounces and replies when Gmail is not connected, everything in the demo, and all data in the prospect pool. The demo campaign is scripted: the pattern it shows (emails with a hook get more replies) is an illustration, not a finding |
 
 Each real run, with its numbers and what went wrong, is in the [case study](docs/case-study.md#what-i-measured); the full list and known limits are at the end of [CLAUDE.md](CLAUDE.md) (Turkish).

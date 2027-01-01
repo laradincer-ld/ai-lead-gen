@@ -2,6 +2,7 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { startServer, signedIn, OPTOUT } = require('./helpers/server');
+const { loadClient } = require('./helpers/client');
 
 const SENDER = 'gonderen@test.example';
 const header = (m, name) => (m.headers.find((h) => h.name.toLowerCase() === name.toLowerCase()) || {}).value;
@@ -216,34 +217,6 @@ describe('takip dizileri: sınırlar ve hata durumları', () => {
     } finally { await s.stop(); }
   });
 
-  it('Gmail bağlantısı kesilmişse takip "failed" olur, sebep yazılır', async () => {
-    const s = await startServer({ auth: true });
-    try {
-      const c = await signedIn(s);
-      const a = (await c.post('/api/gmail/send', lead(1))).data;
-      s.db().prepare("UPDATE scheduled_sends SET due_at = '2020-01-01T00:00:00.000Z' WHERE step = 1").run();
-      await c.post('/auth/gmail/disconnect');
-      assert.equal((await s.cron()).data.sent, 0);
-      const row = s.db().prepare('SELECT status, reason FROM scheduled_sends WHERE thread_id = ? AND step = 1').get(a.thread_id);
-      assert.deepEqual([row.status, row.reason], ['failed', 'Gmail bağlantısı yok']);
-    } finally { await s.stop(); }
-  });
-
-  it('Gmail gönderimi hata verirse takip "failed" olur ve tekrar denenmez', async () => {
-    const s = await startServer({ auth: true });
-    try {
-      const c = await signedIn(s);
-      const a = (await c.post('/api/gmail/send', lead(1))).data;
-      s.db().prepare("UPDATE scheduled_sends SET due_at = '2020-01-01T00:00:00.000Z' WHERE step = 1").run();
-      await s.world('set', 'gmail.failSend', { status: 500, message: 'Backend Error' });
-      assert.equal((await s.cron()).data.sent, 0);
-      const row = s.db().prepare('SELECT status, reason FROM scheduled_sends WHERE thread_id = ? AND step = 1').get(a.thread_id);
-      assert.equal(row.status, 'failed');
-      assert.match(row.reason, /Backend Error/);
-      assert.equal((await s.cron()).data.sent, 0);
-    } finally { await s.stop(); }
-  });
-
   it('test modunda takip konusu "Re:"den sonra etiketlenir ve test adresine gider', async () => {
     const s = await startServer({ auth: true, env: { MAIL_REDIRECT_TO: 'test@kutu.example' } });
     try {
@@ -285,5 +258,222 @@ describe('takip dizileri: sınırlar ve hata durumları', () => {
       assert.deepEqual(rows.map((r) => [r.engine, r.category]).sort(), [['ai', 'interested'], ['none', null]]);
       assert.equal(s.db().prepare("SELECT COUNT(*) AS n FROM scheduled_sends WHERE status = 'scheduled'").get().n, 0, 'sınıflandırılamayan yanıt da takibi durdurur');
     } finally { await s.stop(); }
+  });
+});
+
+// Takip, kişinin yanıt verip vermediği bilinmeden gitmez; gönderilemeyen takip sessizce düşmez.
+describe('takip dizileri: okunamayan yanıtlar ve bekletme', () => {
+  const DAY = 86400000;
+  const PAST = '2020-01-01T00:00:00.000Z';
+  const open = async (env = {}) => {
+    const s = await startServer({ auth: true, env });
+    const c = await signedIn(s), db = s.db();
+    return {
+      s, c, db,
+      send: async (id) => { const r = await c.post('/api/gmail/send', lead(id)); assert.equal(r.status, 200, JSON.stringify(r.data)); return r.data.thread_id; },
+      due: (thread, step = 1) => db.prepare('UPDATE scheduled_sends SET due_at = ? WHERE thread_id = ? AND step = ?').run(PAST, thread, step),
+      held: (thread, days) => db.prepare("UPDATE scheduled_sends SET held_at = ? WHERE thread_id = ? AND held_at IS NOT NULL").run(new Date(Date.now() - days * DAY).toISOString(), thread),
+      row: (thread, step = 1) => db.prepare('SELECT status, reason, due_at, held_at, attempts FROM scheduled_sends WHERE thread_id = ? AND step = ?').get(thread, step),
+      count: async (thread) => (await s.world('get', 'gmail.messages')).filter((m) => m.threadId === thread && m.labelIds.includes('SENT')).length,
+      reply: (thread, id, text = 'Görüşelim.') => s.world('gmailIncoming', { account: SENDER, threadId: thread, from: `Kişi <kisi${id}@firma${id}.example>`, text }),
+      alert: async () => (await c.get('/api/sequences?profile=main')).data.alert
+    };
+  };
+  const using = (env, fn) => async () => { const w = await open(env); try { await fn(w); } finally { await w.s.stop(); } };
+
+  it('yanıtlar okunamazsa o saat takip gitmez; okununca yanıt işlenir ve takip iptal olur', using({}, async (w) => {
+    const t = await w.send(1);
+    w.due(t); await w.reply(t, 1);
+    await w.s.world('set', 'gmail.failThreads', ['*']);
+    const r = (await w.s.cron()).data;
+    assert.deepEqual([r.sent, r.held, await w.count(t)], [0, 1, 1]);
+    assert.ok(r.errors.length, 'hata özete yazılır');
+    assert.deepEqual([w.row(t).status, w.row(t).reason], ['scheduled', 'Yanıtlar okunamadı']);
+    await w.s.world('set', 'gmail.failThreads', []);
+    const r2 = (await w.s.cron()).data;
+    assert.deepEqual([r2.replies, r2.sent, w.row(t).status, w.row(t).reason], [1, 0, 'cancelled', 'reply']);
+  }));
+
+  it('konuşma yanıtının gövdesi yarıda kesilirse "yanıt yok" sayılmaz, takip bekler', using({}, async (w) => {
+    const t = await w.send(1);
+    w.due(t); await w.reply(t, 1, 'Lütfen bir daha yazmayın.');
+    await w.s.world('set', 'gmail.cutThreads', true);
+    const r = (await w.s.cron()).data;
+    assert.deepEqual([r.sent, r.held, await w.count(t), w.row(t).status], [0, 1, 1, 'scheduled']);
+    await w.s.world('set', 'gmail.cutThreads', false);
+    assert.deepEqual([(await w.s.cron()).data.sent, w.row(t).status], [0, 'cancelled']);
+  }));
+
+  it('limit beklemesi 14 gün sayacına girmez: uzun bekleyişten sonraki tek aksaklık takibi düşürmez', using({ DAILY_SEND_LIMIT: '1' }, async (w) => {
+    const t = await w.send(1);
+    w.due(t);
+    await w.s.cron();
+    assert.equal(w.row(t).reason, 'Günlük limit ya da gönderim freni');
+    w.held(t, 15);
+    w.db.prepare('UPDATE send_log SET sent_at = ?').run(new Date(Date.now() - 2 * DAY).toISOString());
+    await w.s.world('set', 'gmail.failSend', { status: 503 });
+    assert.deepEqual([(await w.s.cron()).data.sent, w.row(t).status], [0, 'scheduled']);
+    assert.deepEqual([(await w.s.cron()).data.sent, w.row(t).status], [1, 'sent']);
+  }));
+
+  it('tek konuşma okunamazsa yalnızca onun takibi bekler, diğer yanıtlar okunur ve diğer takipler gider', using({}, async (w) => {
+    const bad = await w.send(1), replied = await w.send(2), fine = await w.send(3);
+    [bad, replied, fine].forEach((t) => w.due(t));
+    await w.reply(replied, 2);
+    await w.s.world('set', 'gmail.failThreads', [bad]);
+    const r = (await w.s.cron()).data;
+    assert.deepEqual([r.replies, r.sent, r.held], [1, 1, 1]);
+    assert.deepEqual([bad, replied, fine].map((t) => w.row(t).status), ['scheduled', 'cancelled', 'sent']);
+  }));
+
+  it('çıkış talepleri okunamazsa o kutunun takipleri bekler', using({}, async (w) => {
+    const t = await w.send(1);
+    w.due(t);
+    await w.s.world('gmailIncoming', { account: SENDER, from: 'Kişi <kisi1@firma1.example>', subject: 'Listeden çıkar' });
+    await w.s.world('set', 'gmail.failSearch', 503);
+    assert.deepEqual([(await w.s.cron()).data.sent, w.row(t).status], [0, 'scheduled']);
+    await w.s.world('set', 'gmail.failSearch', null);
+    assert.deepEqual([(await w.s.cron()).data.sent, w.row(t).reason], [0, 'opt_out']);
+  }));
+
+  it('100\'den fazla konuşmada sondaki yanıt da okunur', using({ DAILY_SEND_LIMIT: '500' }, async (w) => {
+    let t;
+    for (let i = 1; i <= 101; i++) t = await w.send(i);
+    w.due(t); await w.reply(t, 101);
+    const r = (await w.s.cron()).data;
+    assert.deepEqual([r.replies, r.sent, w.row(t).reason], [1, 0, 'reply']);
+  }));
+
+  it('30 günden eski konuşmada takip bekliyorsa yanıt yine okunur', using({}, async (w) => {
+    const t = await w.send(1);
+    w.db.prepare('UPDATE send_log SET sent_at = ?').run(new Date(Date.now() - 45 * DAY).toISOString());
+    w.due(t); await w.reply(t, 1);
+    const r = (await w.s.cron()).data;
+    assert.deepEqual([r.replies, r.sent, w.row(t).reason], [1, 0, 'reply']);
+  }));
+
+  it('bağlantı kesilince takip bekler ve uyarı verir; yeniden bağlanınca gider, sonraki takip aynı süre ötelenir', using({}, async (w) => {
+    const t = await w.send(1);
+    w.due(t);
+    await w.c.post('/auth/gmail/disconnect');
+    const r = (await w.s.cron()).data;
+    assert.deepEqual([r.sent, r.held, w.row(t).status, w.row(t).reason], [0, 1, 'scheduled', 'Gmail bağlantısı yok']);
+    const a = await w.alert();
+    assert.deepEqual([a.disconnected, a.disconnected_count], [[SENDER], 2]);
+    w.held(t, 5); w.due(t, 2); // beş gün bağlı değil; bu arada ikinci takibin de günü gelir
+    await w.c.connectGmail(SENDER);
+    assert.deepEqual([(await w.s.cron()).data.sent, await w.count(t)], [1, 2], 'iki takip aynı anda gitmez');
+    assert.deepEqual([w.row(t).status, w.row(t).reason, w.row(t, 2).status], ['sent', null, 'scheduled']);
+    assert.ok(Math.abs(new Date(w.row(t, 2).due_at) - Date.now() - 2 * DAY) < 60000, 'ikinci takip en az iki gün sonraya kalır (beş gün ötelemek geçmişte bırakırdı)');
+    assert.deepEqual([(await w.s.cron()).data.sent, await w.count(t)], [0, 2]);
+    assert.equal((await w.alert()).disconnected_count, 0);
+  }));
+
+  it('izin Google tarafında geri alınırsa da takip düşmez', using({}, async (w) => {
+    const t = await w.send(1);
+    w.due(t);
+    await w.s.world('set', 'gmail.revoked', [SENDER]);
+    await w.s.cron();
+    assert.deepEqual([w.row(t).status, w.row(t).reason], ['scheduled', 'Gmail bağlantısı yok']);
+    await w.s.world('set', 'gmail.revoked', []);
+    await w.c.connectGmail(SENDER);
+    assert.deepEqual([(await w.s.cron()).data.sent, w.row(t).status], [1, 'sent']);
+  }));
+
+  it('14 gün gönderilemeyen takip düşer, sebebi yazılır; konuşmanın sonraki takibi de gitmez', using({}, async (w) => {
+    const t = await w.send(1);
+    w.due(t);
+    await w.c.post('/auth/gmail/disconnect');
+    await w.s.cron();
+    w.held(t, 15);
+    await w.s.cron();
+    assert.deepEqual([1, 2].map((n) => [w.row(t, n).status, w.row(t, n).reason]), [['failed', '14 gün beklendi: Gmail bağlantısı yok'], ['failed', '14 gün beklendi: Gmail bağlantısı yok']]);
+  }));
+
+  it('geçici gönderim hatasında sonraki çalışmada yeniden denenir', using({}, async (w) => {
+    const t = await w.send(1);
+    w.due(t);
+    await w.s.world('set', 'gmail.failSend', { status: 503, message: 'Backend Error' });
+    assert.equal((await w.s.cron()).data.sent, 0);
+    assert.equal(w.row(t).status, 'scheduled');
+    assert.match(w.row(t).reason, /Gönderim hatası: .*Backend Error/);
+    assert.equal((await w.alert()).stuck_count, 0, 'tek seferlik aksama uyarı vermez');
+    w.held(t, 1);
+    assert.equal((await w.alert()).stuck_count, 1);
+    assert.deepEqual([(await w.s.cron()).data.sent, await w.count(t), w.row(t).status], [1, 2, 'sent']);
+  }));
+
+  it('hata dönen gönderim aslında gittiyse aynı takip ikinci kez gitmez', using({}, async (w) => {
+    const t = await w.send(1);
+    w.due(t);
+    await w.s.world('set', 'gmail.failSend', { status: 503, delivered: true });
+    await w.s.cron();
+    assert.deepEqual([w.row(t).status, await w.count(t)], ['scheduled', 2]);
+    await w.s.cron();
+    assert.deepEqual([w.row(t).status, await w.count(t)], ['sent', 2]);
+    assert.equal(w.db.prepare("SELECT COUNT(*) AS n FROM interaction_history WHERE event_type = 'email_sent'").get().n, 1);
+    assert.equal(w.db.prepare('SELECT COUNT(*) AS n FROM send_log WHERE gmail_thread_id = ?').get(t).n, 2, 'giden takip gönderim kaydına (limit ve bounce oranı) da girer');
+  }));
+
+  it('kalıcı hatada (ör. geçersiz alıcı) takip "failed" olur ve tekrar denenmez', using({}, async (w) => {
+    const t = await w.send(1);
+    w.due(t);
+    await w.s.world('set', 'gmail.failSend', { status: 400, message: 'Invalid To header' });
+    await w.s.cron();
+    assert.equal(w.row(t).status, 'failed');
+    assert.match(w.row(t).reason, /Invalid To header/);
+    assert.deepEqual([(await w.s.cron()).data.sent, await w.count(t)], [0, 1]);
+  }));
+
+  it('bekletilen takip ileride günü gelince ötelenir: beş gün bekleyen birinci adımdan sonra ikinci adım beş gün kayar', using({}, async (w) => {
+    const t = await w.send(1);
+    w.due(t);
+    await w.c.post('/auth/gmail/disconnect');
+    await w.s.cron();
+    w.held(t, 5);
+    const before = new Date(w.row(t, 2).due_at).getTime();
+    await w.c.connectGmail(SENDER);
+    assert.equal((await w.s.cron()).data.sent, 1);
+    assert.ok(Math.abs(new Date(w.row(t, 2).due_at) - before - 5 * DAY) < 60000);
+  }));
+
+  it('iki adımın da günü gelmişse aynı çalışmada yalnızca ilki gider; ikincisi en az iki gün sonraya kalır', using({}, async (w) => {
+    const t = await w.send(1);
+    w.due(t); w.due(t, 2);
+    assert.deepEqual([(await w.s.cron()).data.sent, await w.count(t)], [1, 2]);
+    assert.deepEqual([w.row(t).status, w.row(t, 2).status], ['sent', 'scheduled']);
+    assert.ok(new Date(w.row(t, 2).due_at) - Date.now() > 2 * DAY - 60000);
+    assert.deepEqual([(await w.s.cron()).data.sent, await w.count(t)], [0, 2]);
+  }));
+
+  it('birinci adım geçici hata alırsa ikinci adım onun önüne geçmez', using({}, async (w) => {
+    const t = await w.send(1);
+    w.due(t); w.due(t, 2);
+    await w.s.world('set', 'gmail.failSend', { status: 503 });
+    assert.deepEqual([(await w.s.cron()).data.sent, await w.count(t)], [0, 1]);
+    assert.deepEqual([(await w.s.cron()).data.sent, w.row(t).status, w.row(t, 2).status], [1, 'sent', 'scheduled']);
+    const texts = (await w.s.world('get', 'gmail.messages')).filter((m) => m.threadId === t).map((m) => m.text.split('\n')[0]);
+    assert.deepEqual(texts, ['İlk mail 1.', 'Takip bir.']);
+  }));
+
+  it('limit yüzünden bekleyen iki adım limit açılınca peş peşe gitmez; bu bekleme uyarıda "gönderilemiyor" sayılmaz', using({ DAILY_SEND_LIMIT: '1' }, async (w) => {
+    const t = await w.send(1);
+    w.due(t); w.due(t, 2);
+    const r = (await w.s.cron()).data;
+    assert.deepEqual([r.sent, r.blocked, w.row(t).reason], [0, 'DAILY_LIMIT', 'Günlük limit ya da gönderim freni']);
+    w.held(t, 1);
+    assert.equal((await w.alert()).stuck_count, 0);
+    w.db.prepare('UPDATE send_log SET sent_at = ?').run(new Date(Date.now() - 2 * DAY).toISOString());
+    assert.deepEqual([(await w.s.cron()).data.sent, await w.count(t), w.row(t, 2).status], [1, 2, 'scheduled']);
+    assert.ok(new Date(w.row(t, 2).due_at) - Date.now() > 2 * DAY - 60000);
+  }));
+
+  it('ana sayfa uyarısı bağlantı kopunca ve takip takılınca görünür, sorun yokken boştur', () => {
+    const ui = loadClient();
+    const show = (a) => { ui.app.renderFollowupAlert(a); return ui.element('followup-alert').innerHTML; };
+    assert.match(show({ disconnected: ['a<b@test.example'], disconnected_count: 2, stuck_count: 0, hold_days: 14 }), /2 takip maili bekliyor \(kutu: a&lt;b@test\.example\)/);
+    assert.match(show({ disconnected: [], disconnected_count: 0, stuck_count: 1, stuck_reason: 'Yanıtlar okunamadı' }), /1 takip maili gönderilemiyor[\s\S]*Yanıtlar okunamadı/);
+    assert.equal(show({ disconnected: [], disconnected_count: 0, stuck_count: 0 }), '');
+    assert.equal(show(undefined), '');
   });
 });

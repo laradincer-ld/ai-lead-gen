@@ -49,7 +49,7 @@ const TOOLS = [
     description: 'Telefonla aranacaklar listesini verir: mail dizisi bitmiş ve yanıt vermemiş kişiler (günü gelen geri aramalar en üstte) ve araması sonuçlanmış kişiler. Arama sonuçları: meeting (toplantı alındı), interested, not_interested, no_answer (ulaşılamadı), callback (tekrar aranacak). Telefon numarasını ve arama notunu görmezsin; yalnızca numaranın kayıtlı olup olmadığını görürsün.',
     input_schema: { type: 'object', properties: { limit: { type: 'integer', description: 'En fazla kaç satır (1–40; varsayılan 20)' } }, required: [], additionalProperties: false } },
   { name: 'weekly_digest',
-    description: 'Haftalık özeti verir (kapsamdan bağımsız, bütün kampanyalar): çeyrek hedefine göre gidişat (hedef, gerçekleşen, yüzde, çeyrek sonu tahmini, durum: reached / on_track / behind / early / unknown), son 7 günün ve bu çeyreğin gönderim, yanıt ve olumlu yanıt sayıları, onay bekleyen mail sayısı ve uygulamanın kural tabanlı önerileri.',
+    description: 'Haftalık özeti verir (kapsamdan bağımsız, bütün kampanyalar): çeyrek hedefine göre gidişat (hedef, gerçekleşen, yüzde, çeyrek sonu tahmini, durum kodu ve status_text içinde Türkçe karşılığı), son 7 günün ve bu çeyreğin ilk mail gönderimi (takip mailleri sayılmaz), yanıt ve olumlu yanıt sayıları, onay bekleyen mail sayısı ve uygulamanın kural tabanlı önerileri.',
     input_schema: none },
   { name: 'crm_deals',
     description: 'CRM\'deki (HubSpot) fırsatların özetini verir: açık fırsat sayısı ve toplam tutarı, aşamalara dağılım, uzun süredir hareketsiz fırsatlar (kodla), son 7 günde kazanılan ve kaybedilen, bu çeyrekteki toplantı sayısı. CRM bağlı değilse status "not_configured" döner. Yalnızca okur.',
@@ -90,12 +90,29 @@ const MESSAGES = {
   truncated: 'Model yanıtı yarıda kesildi; soruyu daraltıp yeniden sorun',
   empty_answer: 'Model yanıt yazmadı; soruyu başka sözcüklerle yeniden sorun',
   model: 'Model yanıt vermedi: {0}',
+  model_credit: 'Claude API kredisi yetersiz; Anthropic Console\'dan kredi yükleyin',
+  model_busy: 'Claude API şu an yoğun; biraz sonra yeniden sorun',
   proposal_gone: 'Öneri bulunamadı ya da daha önce karara bağlandı',
   bad_outcome: 'Geçersiz karar'
 };
 const msg = (key, ...args) => MESSAGES[key].replace(/\{(\d)\}/g, (_, i) => String(args[Number(i)]));
 
 const str = (v, n = 300) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
+// Model hatasının ekrana çıkan metni. llm.describeError iletiye SDK'nın hata metnini olduğu gibi ekler; o metin durum
+// kodu ve API'nin ham JSON gövdesidir ('400 {"type":"error",…}'). Burada gövdenin içindeki okunur ileti kullanılır;
+// sık görülen iki durum (kredinin bitmesi, API'nin yoğunluğu) kullanıcının diliyle anlatılır.
+// d: llm.describeError(e) sonucu.
+function modelError(e, d) {
+  const body = e && e.error && typeof e.error === 'object' ? e.error : null;
+  const inner = body && body.error && typeof body.error === 'object' ? body.error : body;
+  const said = str(inner && typeof inner.message === 'string' ? inner.message : '', 200);
+  const raw = e && typeof e.message === 'string' ? e.message : '';
+  let text = d.error;
+  if (/credit balance is too low/i.test(said)) text = msg('model_credit');
+  else if ((inner && inner.type === 'overloaded_error') || (e && e.status === 529)) text = msg('model_busy');
+  else if (body && raw && text.includes(raw)) text = text.replace(raw, () => said).replace(/[:\s]+$/, '');
+  return { status: d.status, said: said || raw, error: msg('model', str(text, 300)) };
+}
 const EMAIL_SHAPE = /[^\s<>()[\],;]+@[^\s<>()[\],;]+\.[^\s<>()[\],;]+/g;
 const PHONE_SHAPE = /\+?\d[\d\s().-]{8,}\d/g;
 const DATE_SHAPE = /\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}[./]\d{4})(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?\b/g;
@@ -160,6 +177,10 @@ const resolveTerms = (chat, text) => String(text == null ? '' : text).replace(/\
 // Bilinen sınırlar (güvence değil, en iyi çaba): hitapsız yazılmış ve kayıtlarda olmayan bir ad olduğu gibi gider;
 // bir kişinin adıyla aynı olan gündelik sözcük ("deniz", "kara") de gizlenir ve soruyu bozabilir (kullanıcı neyin
 // gizlendiğini sorunun altında görür); üç harften kısa köke inen ekli yazımlar ("Eceye") yakalanmaz.
+// Eşleştirme Türkçe harfleri sadeleştirir ("ozdemir" Özdemir'i bulur). Tek istisnası işlev sözcükleridir
+// (FUNCTION_WORDS): Türkçe harfle yazılmış bir işlev sözcüğü kayıttaki adın yalnızca sadeleşmiş hâliyse ("şu" ↔ Su,
+// "göre" ↔ Gore) gizlenmez, çünkü adı yazan kimse ona Türkçe harf eklemez. Tersi serbest değildir: "sen" diye
+// yazılan sözcük Türkçe harfsiz yazılmış Şen olabilir, gizli kalır.
 const HONORIFIC_AFTER = new Set(['bey', 'hanim', 'hn', 'hoca']);
 const HONORIFIC_BEFORE = new Set(['sayin', 'bay', 'bayan', 'mr', 'mrs', 'ms', 'miss', 'dr']);
 // İngilizce yardımcı fiil olarak geçen "can / will / may" bir kişi adı sayılmaz ("Can you…", "how can I…").
@@ -170,6 +191,23 @@ const BEFORE_AUXILIARY = new Set(['you', 'i', 'we', 'they', 'he', 'she', 'it', '
 const LEGAL_WORDS = new Set(['ltd', 'sti', 'san', 'tic', 've', 'inc', 'llc', 'anonim', 'sirketi', 'sirket', 'limited', 'co', 'corp', 'as', 'group', 'grup', 'holding', 'gmbh', 'ag', 'sa', 'plc', 'sanayi', 'ticaret', 'and', 'the']);
 // Türkçe hâl ekleri (fold edilmiş metinde): -(y)ı, -(y)a, -da, -dan, -(n)ın, -(y)la, -lar.
 const CASE_SUFFIX = /^(?:y?[iu]|y?[ae]|[dt][ae]n?|n?[iu]n|y?l[ae]|l[ae]r)$/;
+// Gündelik işlev sözcükleri, yazıldıkları gibi (zamir, soru sözcüğü, bağlaç, edat, sık geçen zarf). Ad da olabilirler
+// (Şen, Su, Doğru); bu yüzden liste yalnızca iki dar kararda kullanılır: yukarıdaki sadeleştirme istisnasında ve
+// cümle başındaki büyük harfin ad işareti sayılmamasında ("Sen ne dersin?" kesin kişi olmaz, gizli sözcük olur).
+// Listeye, Türkçe harf taşıyan ve aynı zamanda ad ya da soyadı olan sözcük EKLEME (doğru, gün, gül, öz): kayıt Türkçe
+// harfsiz tutuluyorsa ("Dogru"), kullanıcının doğru yazdığı ad ("doğru") istisnaya girer ve modele açık gider.
+const FUNCTION_WORDS = new Set(('ben sen biz siz onlar bu şu bunlar şunlar kendi hepsi hiçbiri bazı her hiç tüm bütün başka diğer öbür aynı böyle şöyle öyle bir birkaç çok az daha en pek çoğu '
+  + 'ne kim hangi kaç nasıl neden niçin niye nerede nereye nereden mi mı mu mü '
+  + 've veya ya ile ama fakat ancak çünkü için gibi kadar göre karşı sonra önce beri dek değil de da ki ise hem bile yani eğer '
+  + 'şimdi bugün dün yarın hâlâ hala artık henüz yine gene sık hemen biraz oldukça sadece yalnızca belki evet hayır var yok son ilk').split(' '));
+const TURKISH_ONLY = new Set(['ç', 'ğ', 'ı', 'ö', 'ş', 'ü']);
+const lower = (s) => String(s == null ? '' : s).toLocaleLowerCase('tr-TR');
+// Yazılan sözcük, kayıttaki adın Türkçe harf eklenmiş hâli mi: her harf ya aynıdır ya da sözcükte Türkçe harf, adda
+// onun sade karşılığı durur ("şu" / "su"). Adda Türkçe harf olup sözcükte olmaması ("sen" / "şen") buna girmez.
+const addsTurkishLetters = (typed, name) => {
+  const a = [...typed], b = [...name];
+  return typed !== name && a.length === b.length && a.every((ch, i) => ch === b[i] || (TURKISH_ONLY.has(ch) && rules.fold(ch) === b[i]));
+};
 const wordsOf = (s) => rules.fold(s).split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
 const compact = (s) => rules.fold(s).replace(/[^\p{L}\p{M}\p{N}]/gu, '');
 const companyKey = (name) => wordsOf(name).filter((w) => w.length > 1 && !LEGAL_WORDS.has(w));
@@ -203,6 +241,7 @@ function maskQuestion(text, { people = [], companies = [], labels = new Set(), t
   // 2) Sözlükler: ad soyad, tek ad, firma adı.
   const add = (map, key, value) => { if (!key) return; if (!map.has(key)) map.set(key, new Set()); map.get(key).add(value); };
   const full = new Map(), single = new Map();
+  const written = new Map();   // sadeleşmiş ad sözcüğü → kayıtta yazıldığı biçimler (küçük harfle)
   for (const p of people) {
     const f = wordsOf(p.first), l = wordsOf(p.last), all = [...f, ...l];
     if (all.length > 1) {
@@ -211,7 +250,11 @@ function maskQuestion(text, { people = [], companies = [], labels = new Set(), t
       else add(full, [all[all.length - 1], ...all.slice(0, -1)].join(' '), p);
     }
     for (const w of all) if (w.length > 1) add(single, w, p);
-    for (const part of `${p.first || ''} ${p.last || ''}`.split(/\s+/)) { const c = compact(part); if (c.length > 1) add(single, c, p); } // "O'Brien", "Ayşe-Nur"
+    for (const w of lower(`${p.first || ''} ${p.last || ''}`).split(/[^\p{L}\p{M}\p{N}]+/u)) if (w.length > 1) add(written, rules.fold(w), w);
+    for (const part of `${p.first || ''} ${p.last || ''}`.split(/\s+/)) { // "O'Brien", "Ayşe-Nur"
+      const c = compact(part);
+      if (c.length > 1) { add(single, c, p); add(written, c, lower(part).replace(/[^\p{L}\p{M}\p{N}]/gu, '')); }
+    }
   }
   const companyFull = new Map(), companySingle = new Map(), companyWords = new Set();
   for (const c of companies) {
@@ -252,6 +295,10 @@ function maskQuestion(text, { people = [], companies = [], labels = new Set(), t
     if (b1 && dotted(b1, t) && HONORIFIC_BEFORE.has(b1.folded)) return true;
     return Boolean(b1 && b2 && spaced(b1, t) && b1.capital && dotted(b2, b1) && HONORIFIC_BEFORE.has(b2.folded));
   };
+  // Büyük harfin ad işareti olmadığı yerler: cümle başı (metnin başı, nokta ya da satır sonundan sonrası) ve baştan
+  // sona büyük harfle yazılmış soru.
+  const shouting = !/\p{Ll}/u.test(out);
+  const opensSentence = (t) => /(?:^|[.!?…:]\s+|\n)[\s"'“”‘’(«\-–•*]*$/u.test(out.slice(0, t.start));
 
   const edits = [];
   const codesOf = (set) => [...new Set([...set].map((x) => x.code()))];
@@ -318,9 +365,17 @@ function maskQuestion(text, { people = [], companies = [], labels = new Set(), t
       if (!titled && AUXILIARY.has(stem) && ((after && spaced(t, after) && AFTER_AUXILIARY.has(after.folded)) || (before && spaced(before, t) && BEFORE_AUXILIARY.has(before.folded)))) break;
       const labelled = labels.has(stem) || labels.has(t.folded) || companyWords.has(stem);
       // Küçük harfle yazılmış tek sözcük kesin kişi sayılmaz: birçok ad ve soyadı gündelik sözcüktür ("fırsat açar
-      // mısın", "güler yüzlü"). Sözcük yine gizlenir, model yalnızca "kişi olabilir" adaylarını görür.
+      // mısın", "güler yüzlü"). Sözcük yine gizlenir, model yalnızca "kişi olabilir" adaylarını görür. Cümle başındaki
+      // işlev sözcüğü de öyledir: büyük harfi cümle başından gelir.
+      const typed = lower(out.slice(t.start, t.baseEnd));
+      const functional = !t.apostrophe && stem === t.folded && FUNCTION_WORDS.has(typed);
+      const casual = !t.capital || (functional && (shouting || opensSentence(t)));
+      // Türkçe harfle yazılmış işlev sözcüğü adın yalnızca sadeleşmiş hâliyle eşleşiyorsa ad değildir: olduğu gibi kalır.
+      const names = [...(written.get(stem) || [])];
+      const notTheName = functional && casual && !labelled && !firms && names.length > 0 && names.every((name) => addsTurkishLetters(typed, name));
       if (persons && titled) asPerson(t.start, to, persons);
-      else if (persons && (labelled || firms || !t.capital)) asHidden(t.start, to, out.slice(t.start, t.start + stem.length), persons, firms);
+      else if (persons && notTheName) { /* olduğu gibi kalır */ }
+      else if (persons && (labelled || firms || casual)) asHidden(t.start, to, out.slice(t.start, t.start + stem.length), persons, firms);
       else if (persons) asPerson(t.start, to, persons);
       else if (!labelled && t.capital) asCompany(t.start, to, firms);
       break;
@@ -347,11 +402,12 @@ function systemPrompt(company, chat, now) {
     '- Araç sonucunda mode "sim" ya da simulated true ise sayılar SİMÜLASYONDUR, gerçek gönderim sonucu değildir: yanıtında bunu açıkça söyle ve gerçek sonuç gibi yorumlama.',
     '- Kısa yaz: birkaç cümle ya da kısa bir liste. Kullanıcı yanıtının altında, kullandığın araç sonuçlarını tablo olarak görür; tabloyu yeniden yazma, özetle ve dikkat edilecek noktayı söyle.',
     '- Düz metin yaz: başlık, tablo ve bağlantı kullanma; liste gerekiyorsa satır başında "-" kullan.',
+    '- Araç sonuçlarındaki iç kodları (early, on_track, sim, pending gibi) kullanıcıya yazma: anlamını kullanıcının diliyle söyle; status_text varsa onu kullan.',
     '- Kullanıcı hangi dilde sorarsa o dilde yanıtla.',
     `- Bir soruda en fazla ${L.turns} adımın var; gereken araçları ilk adımda birlikte çağır.`,
     'Kişiler ve firmalar:',
     '- Kişilerin ve firmaların adlarını, e-posta adreslerini ve telefonlarını görmezsin. Kişiler l1, l2…, firmalar c1, c2…, CRM fırsatları d1, d2…, gönderim kutuları b1, b2…, satış temsilcileri r1, r2… kodlarıyla gelir.',
-    '- Birinden söz ederken kodunu çift köşeli parantezle yaz: [[l4]], [[c2]]. Uygulama bunu ekranda gerçek adla değiştirir. Kod uydurma: yalnızca araç sonuçlarında ya da soruda gördüğün kodları kullan.',
+    '- Birinden söz ederken kodunu çift köşeli parantezle yaz: [[l4]], [[c2]]. Uygulama bunu ekranda gerçek adla değiştirir; koda ek getireceksen kesme işaretiyle yaz ([[l4]]\'e, [[c2]]\'den), uygulama eki ada uydurur. Kod uydurma: yalnızca araç sonuçlarında ya da soruda gördüğün kodları kullan.',
     '- Kullanıcının sorusundaki kişi adları ve kayıtlı firma adları da koda çevrilmiş gelir. Soruda "[kişi adı; adaylar: …]" ya da "[firma adı; adaylar: …]" görürsen yazılan ad birden çok kayıtla eşleşmiştir: bağlamdan seç, seçemiyorsan kullanıcıya hangisini kastettiğini sor. Yalnızca "[kişi adı]" görürsen ad kayıtlarla eşleşmemiştir: kullanıcıdan firma adıyla sormasını iste.',
     '- Soruda "[gizli sözcük t1; kişi olabilir: l3]" görürsen kullanıcının yazdığı sözcük bir kişinin adıyla aynıdır ama kişiyi kastettiği kesin değildir: gündelik bir sözcük olabilir (birçok ad ve soyadı aynı zamanda fiil ya da isimdir), kayıtlardaki bir sektör, şehir, unvan ya da firma adı sözcüğü de olabilir. Cümle o sözcük sıradan bir sözcükmüş gibi okununca anlamlıysa öyle oku ve kimseyi kastetmiş sayma. Kişiyi kastettiği açıksa verilen kişi kodunu kullan; etiketi ya da firmayı kastediyorsa find_leads aracının query alanına kodu (t1) yaz, uygulama sözcüğü kendisi yerine koyar. Sözcüğün kendisini tahmin edip yazma; emin değilsen kullanıcıya sor.',
     '- Bir kişi kodu cümlede anlamsız duruyorsa kullanıcının büyük harfle yazdığı gündelik bir sözcük bir kişinin adıyla aynı olduğu için koda çevrilmiş olabilir: anlamı bağlamdan çıkar, çıkaramıyorsan kullanıcıdan başka sözcüklerle sormasını iste.',
@@ -484,7 +540,8 @@ function install(app, deps) {
       return { scope: 'all_campaigns', mode: d.mode, simulated: d.mode === 'sim', as_of: today(ctx.now),
         quarter: { year: d.quarter.year, number: d.quarter.n, elapsed_pct: d.quarter.elapsed_pct, sent: d.quarter.sent, replied: d.quarter.replied, positive: d.quarter.positive },
         last_7_days: d.week, waiting_approval: d.waiting, handed_off: d.handoffs,
-        goal: g ? { metric: g.metric, target: g.target, actual: g.actual, pct: g.pct, projected_at_quarter_end: g.projected, status: g.status } : null,
+        goal: g ? { metric: g.metric, target: g.target, actual: g.actual, pct: g.pct, projected_at_quarter_end: g.projected, status: g.status, status_text: rules.GOAL_STATUS_TEXT[g.status] || null } : null,
+        counting_note: 'Gönderim sayıları yalnızca ilk maildir; takip mailleri sayılmaz (takipler için scheduled_followups).',
         recommendations: d.recs.map((r) => str(r.text, 300)), crm_status: d.crm ? label(d.crm.status) : 'not_configured',
         note: g ? '' : 'Şirket Profili\'nde çeyrek hedefi tanımlı değil.' };
     },
@@ -636,9 +693,11 @@ function install(app, deps) {
       response = await llm.agentTurn({ system: q.system || systemPrompt(company, chat, Date.now()), messages: chat.messages, tools: TOOLS, maxTokens: 3000,
         toolChoice: last ? { type: 'none' } : null, unsupported: msg('unsupported') });
     } catch (e) {
-      const d = llm.describeError(e);
+      const d = modelError(e, llm.describeError(e));
+      // Ekrana kısa ileti düşer; ayrıntı burada kalır (istek gövdesi yazılmaz).
       if (d.status >= 500) console.error('Asistan:', e);
-      return finish(chat, '', msg('model', d.error));
+      else console.error(`Asistan: model isteği yanıtsız kaldı (${d.status}): ${str(d.said, 300)}`);
+      return finish(chat, '', d.error);
     }
     await db.run('INSERT INTO ai_usage (kind, model, created_at) VALUES (?, ?, ?)', ['assistant', response.model || null, new Date().toISOString()]);
     const t = response.tokens || {};

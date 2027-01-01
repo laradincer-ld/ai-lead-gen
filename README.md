@@ -2,7 +2,7 @@
 
 An outbound sales workspace for a small B2B team: define who you sell to, find the companies and people, write a personal first email and two follow-ups with Claude, approve every message yourself, send from a pool of Gmail mailboxes, and route the replies to the right sales rep.
 
-It is a working application, not a prototype of one screen: about 520 automated tests, a deployment on Cloud Run with PostgreSQL, and a public read-only demo.
+It is a working application, not a prototype of one screen: about 545 automated tests, a deployment on Cloud Run with PostgreSQL, and a public read-only demo.
 
 **Try it (no sign-in, sample data, nothing is sent):**
 
@@ -102,7 +102,7 @@ npm run demo:en
 npm test
 ```
 
-About 520 tests in roughly ten seconds. A fake layer loaded into the server process imitates Google OAuth, Gmail, Claude, Apollo, Lusha, Hunter and HubSpot in memory; any unknown outbound address fails the test, so the suite cannot reach a real service or spend credits. The browser script runs in Node against a fake DOM, which is how the business rules and the end-to-end flow are covered without a browser.
+About 545 tests in roughly ten seconds. A fake layer loaded into the server process imitates Google OAuth, Gmail, Claude, Apollo, Lusha, Hunter and HubSpot in memory; any unknown outbound address fails the test, so the suite cannot reach a real service or spend credits. The browser script runs in Node against a fake DOM, which is how the business rules and the end-to-end flow are covered without a browser.
 
 ## How it is built
 
@@ -126,7 +126,7 @@ The language of the emails is a separate setting in the company profile (Turkish
 | | |
 | --- | --- |
 | Run against the real service | Google sign-in, Gmail sending and reply reading (test mode, mail redirected to a test inbox), Claude email generation in Turkish and English, web research, the campaign agent with Claude and Hunter, HubSpot sync on a free account, Gemini on Vertex AI, the domain check (SPF, DKIM, DMARC). The assistant, once: eight fixed questions on made-up data with real Claude and a fake Gmail and CRM. Asked after the fixes that run led to, all eight matched the tool data on every number, person and date (one run per question) |
-| Running now | A first small campaign to real recipients, sent from a Google Workspace mailbox. The first follow-ups went out on schedule through the hourly background job, and the bounce brake paused the mailbox on real bounces until a person resumed it. Results are not in yet and will be written up when the sequence ends |
+| Running now | A first small campaign to real recipients, sent from a separate work mailbox. The first follow-ups went out on schedule through the hourly background job, and the sending rules (warm-up limit, bounce brake, follow-ups cancelled on a bounce) applied to real sends as they do in tests. Results are not in yet and will be written up when the sequence ends |
 | Not done yet | Handoff to a rep outside test mode; it needs a warm reply from that campaign |
 | Only against fakes | Sending from several real mailboxes, Lusha, Claude on Vertex AI (no quota), Apollo (its search is closed on the free plan). The call list's rules and call outcomes mirrored to HubSpot (the card was seen only in the demos, on simulated data; the call brief was run once against real Claude at the model layer, not end to end from the UI). The assistant's deal proposal against a real HubSpot (a proposal made by the real model was confirmed against the fake one only), the assistant in English, and the assistant on the deployed app. |
 | Simulated by design | Opens, bounces and replies when Gmail is not connected, everything in the demo, and all data in the prospect pool. The assistant's three answers in demo mode are a recorded re-enactment: its tools really ran on the sample data and the tables are those results, but the answer texts were written by hand, and the page says so. The demo campaign is scripted: the pattern it shows (emails with a hook get more replies) is an illustration, not a finding |

@@ -173,7 +173,9 @@ const POSTGRES_SCHEMA = `
 // kimliğiyle eşleşir; eski satırlar gönderim kaydındaki son konuşmayla doldurulur.
 // inbox.extra: Claude'un yanıttan çıkardığı ek bilgiler (hatırlatma tarihi, yönlendirilen kişi), JSON.
 // scheduled_sends.attachment_ids: takip mailine eklenecek dosyaların kimlikleri, JSON dizi.
-const ADDED_COLUMNS = [['inbox', 'thread_id', 'TEXT'], ['inbox', 'extra', 'TEXT'], ['scheduled_sends', 'attachment_ids', 'TEXT']];
+// scheduled_sends.held_at: vakti geldiği hâlde gönderilemeyen takibin ilk bekletildiği an; attempts: hata veren gönderim denemesi.
+const ADDED_COLUMNS = [['inbox', 'thread_id', 'TEXT'], ['inbox', 'extra', 'TEXT'], ['scheduled_sends', 'attachment_ids', 'TEXT'],
+  ['scheduled_sends', 'held_at', 'TEXT'], ['scheduled_sends', 'attempts', 'INTEGER']];
 const BACKFILL_INBOX_THREAD = `UPDATE inbox SET thread_id = (SELECT s.gmail_thread_id FROM send_log s
   WHERE s.lead_id = inbox.lead_id AND s.profile_id = inbox.profile_id AND s.gmail_thread_id IS NOT NULL ORDER BY s.sent_at DESC LIMIT 1)
   WHERE thread_id IS NULL`;

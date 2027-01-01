@@ -308,6 +308,9 @@ function parseWhen(v) {
   const n = m ? Date.UTC(+m[3], +m[2] - 1, +m[1], (+m[4] || 0) - 3, +m[5] || 0, +m[6] || 0) : Date.parse(s);
   return Number.isFinite(n) ? n : null;
 }
+// Hedef durumunun kısa etiketi: asistan tablosunda ve asistana giden veride kullanılır (Dashboard kartının uzun cümleleri app.js'tedir).
+const GOAL_STATUS_TEXT = { reached: 'Hedefe ulaşıldı', on_track: 'Hedef tutuyor', behind: 'Hedefin gerisinde', early: 'Tahmin için erken', unknown: 'Sayılamıyor' };
+// Özetteki "gönderim" leadin ilk mailidir (`sent_at`); takip mailleri lead kaydında durmadığı için sayılmaz.
 function weeklyDigest({ leads, company, icp, crm, now } = {}) {
   const all = leads || [], co = company || {};
   const at = new Date(now || Date.now()).getTime();
@@ -337,7 +340,7 @@ function weeklyDigest({ leads, company, icp, crm, now } = {}) {
   if (goal && goal.status === 'behind') recs.push({ code: 'behind', text: `Bu hızla çeyrek sonunda yaklaşık ${goal.projected} olur, hedef ${goal.target}. Yeni bir kampanya ya da daha geniş bir ICP düşünün.` });
   if (goal && goal.status === 'reached') recs.push({ code: 'reached', text: 'Çeyrek hedefine ulaşıldı.' });
   if (waiting) recs.push({ code: 'waiting', text: `${waiting} mail onay bekliyor.` });
-  if (pool.length && !week.sent) recs.push({ code: 'no_sends', text: 'Son 7 günde hiç mail gönderilmedi.' });
+  if (pool.length && !week.sent) recs.push({ code: 'no_sends', text: 'Son 7 günde yeni kişiye ilk mail gönderilmedi (takip mailleri bu sayıya girmez).' });
   if (crmOk && crm.stale.count) recs.push({ code: 'stale', text: `${crm.stale.count} açık fırsat ${crm.stale.days} gündür hareketsiz.` });
   const learn = icpSuggestions(replyOutcomes(all, icp || {})).length;
   if (learn) recs.push({ code: 'icp', text: `Yanıtlardan ICP için ${learn} öneri çıkıyor (ICP sayfası, "Yanıtlardan öğren").` });
@@ -439,5 +442,5 @@ function csvCell(v) {
 
 return { csvCell, fold, SECTOR_SYN, REPLY_RULES, REPLY_META, classifyReply, repsFromText, ANADOLU_AREAS, AVRUPA_AREAS, assignRepFor, applyReply,
   sendPool, sendMetrics, funnel, LEARN_MIN_SAMPLE, replyOutcomes, checkIcpSuggestion, icpSuggestions, applyIcpSuggestions,
-  DIGEST_STALE_DAYS, quarterOf, parseWhen, weeklyDigest, CALL_OUTCOMES, CALL_WAIT_DAYS, sequenceDone, callList, applyCall, validDay };
+  DIGEST_STALE_DAYS, GOAL_STATUS_TEXT, quarterOf, parseWhen, weeklyDigest, CALL_OUTCOMES, CALL_WAIT_DAYS, sequenceDone, callList, applyCall, validDay };
 });

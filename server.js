@@ -566,7 +566,7 @@ app.get('/api/deliverability', wrap(async (req, res) => {
     mailboxes: boxes, cooldown_days: contactCooldownDays(), test_mode: Boolean(process.env.MAIL_REDIRECT_TO) });
 }));
 
-// Bir gönderim kutusunun bağlantısını keser. O kutudan başlamış konuşmaların bekleyen takipleri gönderilemez (failed olur).
+// Bir gönderim kutusunun bağlantısını keser. O kutudan başlamış konuşmaların bekleyen takipleri gönderilemez (bekletilir; 14 gün içinde yeniden bağlanmazsa düşer).
 app.post('/api/mailboxes/disconnect', wrap(async (req, res) => {
   const email = String((req.body && req.body.email) || '').toLowerCase().trim();
   if (!(await auth.listMailboxes()).includes(email)) return res.status(404).json({ error: 'Bu kutu bağlı değil' });
@@ -1095,7 +1095,15 @@ app.post('/api/inbox/ack', wrap(async (req, res) => {
 app.get('/api/sequences', wrap(async (req, res) => {
   const profile = validProfile(req.query.profile) ? req.query.profile : 'main';
   const rows = await db.all(`SELECT lead_id, thread_id, step, due_at, status, reason, sent_at FROM scheduled_sends WHERE profile_id = ? ORDER BY lead_id, step, id`, [profile]);
-  res.json({ steps: rows.map((r) => ({ ...r, lead_id: Number(r.lead_id), step: Number(r.step) })), in_window: seq.inSendWindow(), cron: Boolean(process.env.CRON_SECRET) });
+  // Bekleyen takibi olup artık bağlı olmayan kutular ve bir süredir gönderilemeyen takipler: ana sayfada uyarı olarak gösterilir.
+  const waiting = await db.all(`SELECT sender, held_at, reason FROM scheduled_sends WHERE profile_id = ? AND status = 'scheduled'`, [profile]);
+  const linked = new Set((await db.all('SELECT email FROM oauth_tokens')).map((r) => r.email));
+  const off = waiting.filter((w) => !linked.has(w.sender));
+  const since = new Date(Date.now() - 3 * 3600000).toISOString(); // tek seferlik aksama uyarı vermez
+  // Limit ya da fren yüzünden bekleyenler burada sayılmaz: kutunun durumu E-posta Kampanyası sayfasında zaten görünür.
+  const stuck = waiting.filter((w) => linked.has(w.sender) && w.held_at && w.held_at <= since && w.reason !== sequences.HOLD.limit);
+  const alert = { disconnected: [...new Set(off.map((w) => w.sender))], disconnected_count: off.length, stuck_count: stuck.length, stuck_reason: stuck.length ? stuck[0].reason : null, hold_days: sequences.HOLD_DAYS };
+  res.json({ alert, steps: rows.map((r) => ({ ...r, lead_id: Number(r.lead_id), step: Number(r.step) })), in_window: seq.inSendWindow(), cron: Boolean(process.env.CRON_SECRET) });
 }));
 
 app.post('/api/sequences/cancel', wrap(async (req, res) => {

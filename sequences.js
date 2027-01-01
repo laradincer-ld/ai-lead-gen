@@ -25,6 +25,15 @@ const CATEGORY_LABELS = { interested: 'İlgili — görüşme istiyor', info: 'B
 
 const optout = require('./optout');
 
+// Vakti gelen takip o an gönderilemiyorsa (bağlantı yok, yanıtlar okunamadı, geçici hata) düşmez, bekletilir ve her
+// çalışmada yeniden denenir. Bu kadar gün beklediyse konu soğumuştur: o konuşmanın takipleri "failed" olur.
+const HOLD_DAYS = 14;
+const DAY_MS = 86400000;
+const HOLD = { disconnected: 'Gmail bağlantısı yok', unread: 'Yanıtlar okunamadı', limit: 'Günlük limit ya da gönderim freni' };
+// Aynı kişiye iki takip arasında en az bu kadar gün olur: gecikmiş iki adım peş peşe gitmez.
+const MIN_GAP_DAYS = 2;
+const squash = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+
 function create({ db, gmail, llm, auth, loadCompany, suppressionList, insertHistory, aiAllowed, recordAiUse, sendTracked }) {
   let running = null;
 
@@ -78,10 +87,12 @@ ${base ? `Yanıtları görmek ve cevaplamak için: ${base}` : 'Yanıtları görm
   }
 
   // Gönderilmiş konuşmalardaki yeni mesajları okur, sınıflandırır, inbox'a ve silinmez geçmişe yazar.
-  async function ingest(sender, company) {
+  // Okunamayan konuşmaların kimlikleri `unread` kümesine eklenir. Takibi bekleyen konuşma 30 günden eski olsa da okunur.
+  async function ingest(sender, company, unread = new Set()) {
     const since = new Date(Date.now() - 30 * 86400000).toISOString();
     const sends = await db.all(`SELECT profile_id, lead_id, gmail_thread_id, gmail_message_id, subject, sent_at FROM send_log
-      WHERE sender = ? AND gmail_thread_id IS NOT NULL AND gmail_message_id IS NOT NULL AND lead_id IS NOT NULL AND sent_at >= ? ORDER BY sent_at`, [sender, since]);
+      WHERE sender = ? AND gmail_thread_id IS NOT NULL AND gmail_message_id IS NOT NULL AND lead_id IS NOT NULL
+      AND (sent_at >= ? OR gmail_thread_id IN (SELECT thread_id FROM scheduled_sends WHERE status = 'scheduled' AND thread_id IS NOT NULL)) ORDER BY sent_at`, [sender, since]);
     const threads = {};
     sends.forEach((s) => { if (!threads[s.gmail_thread_id]) threads[s.gmail_thread_id] = s; }); // ilk gönderim çapadır
     // Yanıtı ya da bounce'u zaten gelmiş konuşmalar tekrar taranmaz (otomatik yanıtlar hariç).
@@ -97,7 +108,7 @@ ${base ? `Yanıtları görmek ve cevaplamak için: ${base}` : 'Yanıtları görm
     const list = Object.values(threads).filter((t) => !done.has(t.gmail_thread_id) && !handoffs[t.gmail_thread_id]).map(shape);
     if (!list.length) return forwarded;
     const byThread = Object.fromEntries(list.map((t) => [t.thread_id, t]));
-    const replies = await gmail.repliesForThreads(sender, list.slice(0, 100));
+    const replies = await gmail.repliesForThreads(sender, list, (t) => unread.add(t.thread_id));
     const news = [];
     let n = 0;
     for (const r of replies) {
@@ -137,7 +148,8 @@ ${base ? `Yanıtları görmek ve cevaplamak için: ${base}` : 'Yanıtları görm
     if (!list.length) return 0;
     const byThread = Object.fromEntries(list.map((t) => [t.thread_id, t]));
     let n = 0;
-    for (const r of await gmail.repliesForThreads(sender, list.slice(0, 100))) {
+    const skip = (t, e) => console.error('Devredilmiş konuşma okunamadı (sonraki turda yeniden denenir):', e.message);
+    for (const r of await gmail.repliesForThreads(sender, list, skip)) {
       const t = byThread[r.thread_id];
       const h = t && t.meta.handoff;
       if (!h || r.bounce || r.received_at <= h.at) continue;
@@ -194,33 +206,94 @@ ${base ? `Yanıtları görmek ve cevaplamak için: ${base}` : 'Yanıtları görm
     return n;
   }
 
+  // Takibi bekletir; HOLD_DAYS dolduysa o konuşmanın kalan takiplerini "failed" yapar. `tried`: gönderim denendi ve hata verdi.
+  async function hold(s, reason, now, tried = false) {
+    // Limit ya da fren beklemesi 14 gün sayacına girmez: sayaç, takip gerçekten gönderilemez olduğu andan başlar.
+    const since = (s.reason !== HOLD.limit && s.held_at) || now.toISOString();
+    if (now - new Date(since) >= HOLD_DAYS * DAY_MS) {
+      await db.run(`UPDATE scheduled_sends SET status = 'failed', reason = ? WHERE status = 'scheduled' AND (id = ? OR thread_id = ?)`,
+        [`${HOLD_DAYS} gün beklendi: ${reason}`.slice(0, 300), s.id, s.thread_id]);
+      return;
+    }
+    await db.run(`UPDATE scheduled_sends SET held_at = ?, reason = ?, attempts = ? WHERE id = ? AND status = 'scheduled'`,
+      [since, reason.slice(0, 300), Number(s.attempts || 0) + (tried ? 1 : 0), s.id]);
+  }
+
+  // Önceki deneme hata verdiyse mail yine de gitmiş olabilir (ör. Google yanıtı yolda kaybolduysa). Konuşmada aynı metinle
+  // gönderilmiş bir mail varsa onu döndürür; böylece aynı takip iki kez gitmez.
+  async function alreadySent(s) {
+    if (!Number(s.attempts) || !s.thread_id) return null;
+    const known = new Set((await db.all('SELECT gmail_message_id FROM scheduled_sends WHERE thread_id = ? AND gmail_message_id IS NOT NULL', [s.thread_id])).map((r) => r.gmail_message_id));
+    const from = new Date(new Date(s.held_at).getTime() - 10 * 60000).toISOString();
+    const start = squash(s.body).slice(0, 80);
+    const hit = (await gmail.ownMessages(s.sender, s.thread_id)).find((m) => !known.has(m.id) && m.sent_at >= from && squash(m.text).startsWith(start));
+    if (!hit) return null;
+    // Giden mail gönderim kaydına da girer: günlük limit, ısınma ve bounce oranı onu da sayar.
+    const redirect = process.env.MAIL_REDIRECT_TO || null;
+    if (!(await db.all('SELECT id FROM send_log WHERE gmail_message_id = ?', [hit.id])).length) {
+      await db.run(`INSERT INTO send_log (sender, recipient, original_recipient, subject, gmail_message_id, gmail_thread_id, lead_id, profile_id, sent_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, [s.sender, redirect || s.recipient, redirect ? s.recipient : null, s.subject, hit.id, s.thread_id, Number(s.lead_id) || null, s.profile_id || null, hit.sent_at]);
+    }
+    return { id: hit.id, sent_at: hit.sent_at, redirected_to: redirect };
+  }
+
+  // Bir takip gidince konuşmanın sonraki takipleri en az MIN_GAP_DAYS sonraya kalır; giden takip bekletilmişse
+  // sonrakiler ayrıca beklediği süre kadar ötelenir. Böylece gecikmiş iki adım peş peşe gitmez.
+  async function shiftLater(s, now) {
+    if (!s.thread_id) return;
+    const late = s.held_at ? now - new Date(s.held_at) : 0;
+    const earliest = now.getTime() + MIN_GAP_DAYS * DAY_MS;
+    for (const r of await db.all(`SELECT id, due_at, held_at, reason FROM scheduled_sends WHERE thread_id = ? AND status = 'scheduled'`, [s.thread_id])) {
+      const due = Math.max(new Date(r.due_at).getTime() + late, earliest);
+      if (due === new Date(r.due_at).getTime() && !r.held_at && !r.reason) continue;
+      await db.run('UPDATE scheduled_sends SET due_at = ?, held_at = NULL, reason = NULL, attempts = NULL WHERE id = ?', [new Date(due).toISOString(), r.id]);
+    }
+  }
+
   // Zamanı gelmiş takip maillerini gönderir (yanıt/bounce/ret/limit kontrolüyle).
-  async function sendDue(now) {
+  // `blind`: yanıtları ya da çıkış talepleri bu çalışmada okunamayan kutular, `unread`: tek tek okunamayan konuşmalar.
+  // Bu kişiler yanıt vermiş ya da çıkmak istemiş olabilir; okunana kadar onlara takip gitmez.
+  async function sendDue(now, blind = new Set(), unread = new Set()) {
     const due = await db.all(`SELECT * FROM scheduled_sends WHERE status = 'scheduled' AND due_at <= ? ORDER BY due_at, step`, [now.toISOString()]);
-    const out = { sent: 0, cancelled: 0, waiting: due.length && !inSendWindow(now) ? due.length : 0 };
+    const out = { sent: 0, cancelled: 0, held: 0, waiting: due.length && !inSendWindow(now) ? due.length : 0 };
     if (!due.length || !inSendWindow(now)) return out;
     const suppressed = {};
     const full = new Set(); // limiti dolan ya da freni çeken kutular: yalnızca onların takipleri bekler, diğer kutular sürer
+    const busy = new Set(); // bu çalışmada bir adımı giden ya da bekleyen konuşmalar: sonraki adımı öne geçmez, peş peşe gitmez
+    // Limit ya da fren yüzünden bekleyen takip: ne zamandan beri beklediği yazılır (gidince sonrakiler ötelenir); 14 gün sayacı işlemez.
+    const park = (s) => db.run(`UPDATE scheduled_sends SET held_at = ?, reason = ? WHERE id = ? AND status = 'scheduled'`, [s.held_at || now.toISOString(), HOLD.limit, s.id]);
     for (const s of due) {
-      if (full.has(s.sender)) continue;
+      if (s.thread_id && busy.has(s.thread_id)) continue;
+      if (full.has(s.sender)) { if (s.thread_id) busy.add(s.thread_id); await park(s); continue; }
       const replied = await db.all(`SELECT id FROM inbox WHERE thread_id = ? AND (bounce = 1 OR category IS NULL OR category <> 'ooo')`, [s.thread_id]);
       if (replied.length) { out.cancelled += await cancelThread(s.thread_id, 'reply'); continue; }
       if (!suppressed[s.profile_id]) suppressed[s.profile_id] = new Set((await suppressionList(s.profile_id)).map((x) => x.email));
       if (suppressed[s.profile_id].has(String(s.recipient).toLowerCase())) { out.cancelled += await cancelThread(s.thread_id, 'opt_out'); continue; }
-      if (!(await auth.loadRefreshToken(s.sender))) { await db.run(`UPDATE scheduled_sends SET status = 'failed', reason = ? WHERE id = ?`, ['Gmail bağlantısı yok', s.id]); continue; }
+      const wait = !(await auth.loadRefreshToken(s.sender)) ? HOLD.disconnected : blind.has(s.sender) || unread.has(s.thread_id) ? HOLD.unread : null;
+      if (wait) { if (s.thread_id) busy.add(s.thread_id); await hold(s, wait, now); out.held++; continue; }
       try {
         let attachmentIds = [];
         try { attachmentIds = JSON.parse(s.attachment_ids || '[]'); } catch { /* bozuk kayıt: eksiz gider */ }
-        const r = await sendTracked({ sender: s.sender, to: s.recipient, subject: s.subject, body: s.body, fromName: s.sender_name,
+        const r = await alreadySent(s) || await sendTracked({ sender: s.sender, to: s.recipient, subject: s.subject, body: s.body, fromName: s.sender_name,
           leadId: s.lead_id, profile: s.profile_id, threadId: s.thread_id, inReplyTo: s.in_reply_to, attachmentIds });
-        await db.run(`UPDATE scheduled_sends SET status = 'sent', sent_at = ?, gmail_message_id = ? WHERE id = ?`, [new Date().toISOString(), r.id, s.id]);
+        await db.run(`UPDATE scheduled_sends SET status = 'sent', sent_at = ?, gmail_message_id = ?, reason = NULL WHERE id = ?`, [r.sent_at || new Date().toISOString(), r.id, s.id]);
+        if (s.thread_id) busy.add(s.thread_id);
+        await shiftLater(s, now);
         const meta = await metaFor(s.thread_id);
         if (meta) await insertHistory(meta, 'email_sent', { direction: 'out', subject: s.subject, body: s.body, source: r.redirected_to ? 'gmail_test' : 'gmail',
           note: `Takip ${s.step}${r.attachments && r.attachments.length ? ` · Ek: ${r.attachments.join(', ')}` : ''}${r.redirected_to ? ` · test modu: ${r.redirected_to} adresine yönlendirildi` : ''}`,
-          occurred_at: new Date().toISOString(), dedupe_key: `${s.profile_id}:followup:${s.id}` });
+          occurred_at: r.sent_at || new Date().toISOString(), dedupe_key: `${s.profile_id}:followup:${s.id}` });
         out.sent++;
       } catch (e) {
-        if (e.code === 'DAILY_LIMIT' || e.code === 'BOUNCE_PAUSE') { out.blocked = e.code; full.add(s.sender); continue; } // takip bekler, sonraki çalışmada yeniden denenir
+        if (s.thread_id) busy.add(s.thread_id);
+        if (e.code === 'DAILY_LIMIT' || e.code === 'BOUNCE_PAUSE') { out.blocked = e.code; full.add(s.sender); await park(s); continue; } // takip bekler, sonraki çalışmada yeniden denenir
+        const off = gmail.isDisconnected(e);
+        if (off || gmail.isTransient(e)) {
+          console.error(`Takip gönderilemedi, yeniden denenecek (${s.sender}):`, e.message);
+          await hold(s, off ? HOLD.disconnected : `Gönderim hatası: ${e.message}`, now, !off);
+          out.held++;
+          continue;
+        }
         await db.run(`UPDATE scheduled_sends SET status = 'failed', reason = ? WHERE id = ?`, [String(e.message).slice(0, 300), s.id]);
       }
     }
@@ -234,12 +307,19 @@ ${base ? `Yanıtları görmek ve cevaplamak için: ${base}` : 'Yanıtları görm
       const company = await loadCompany();
       const senders = (await db.all('SELECT email FROM oauth_tokens')).map((r) => r.email);
       const summary = { replies: 0, opt_outs: 0, sent: 0, cancelled: 0, waiting: 0, errors: [] };
+      const blind = new Set(), unread = new Set();
       for (const sender of senders) {
-        try { summary.replies += await ingest(sender, company); } catch (e) { summary.errors.push(`${sender}: ${e.message}`); }
-        try { summary.opt_outs += await ingestOptOuts(sender); } catch (e) { summary.errors.push(`${sender}: ${e.message}`); }
+        const fail = (e) => { blind.add(sender); summary.errors.push(`${sender}: ${e.message}`); console.error(`Gmail okunamadı, bu kutunun takipleri bekletiliyor (${sender}):`, e.message); };
+        const before = unread.size;
+        try { summary.replies += await ingest(sender, company, unread); } catch (e) { fail(e); }
+        try { summary.opt_outs += await ingestOptOuts(sender); } catch (e) { fail(e); }
+        if (unread.size > before) {
+          summary.errors.push(`${sender}: ${unread.size - before} konuşma okunamadı`);
+          console.error(`${unread.size - before} konuşma okunamadı, takipleri bekletiliyor (${sender})`);
+        }
       }
-      const d = await sendDue(now);
-      Object.assign(summary, { sent: d.sent, cancelled: d.cancelled, waiting: d.waiting, blocked: d.blocked || null, in_window: inSendWindow(now) });
+      const d = await sendDue(now, blind, unread);
+      Object.assign(summary, { sent: d.sent, cancelled: d.cancelled, held: d.held, waiting: d.waiting, blocked: d.blocked || null, in_window: inSendWindow(now) });
       return summary;
     })().finally(() => { running = null; });
     return running;
@@ -248,4 +328,4 @@ ${base ? `Yanıtları görmek ve cevaplamak için: ${base}` : 'Yanıtları görm
   return { tick, cancelLead, cancelAll, optOut, inSendWindow };
 }
 
-module.exports = { create, inSendWindow };
+module.exports = { create, inSendWindow, HOLD_DAYS, HOLD };

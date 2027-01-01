@@ -33,7 +33,9 @@ async function accessToken(email) {
 }
 
 async function gmailFetch(email, path, opts = {}, retried = false) {
+  // Yanıt vermeyen tek bir istek arka plan görevini kilitlemesin: zaman aşımı durum kodsuz (geçici) hata olur.
   const res = await fetch(`${API}${path}`, {
+    signal: AbortSignal.timeout(30000),
     ...opts,
     headers: { Authorization: `Bearer ${await accessToken(email)}`, 'Content-Type': 'application/json', ...(opts.headers || {}) }
   });
@@ -43,16 +45,27 @@ async function gmailFetch(email, path, opts = {}, retried = false) {
     accessCache.delete(email);
     return gmailFetch(email, path, opts, true);
   }
-  const data = await res.json().catch(() => ({}));
+  // Başarılı yanıtın gövdesi okunamazsa (yarıda kesildi, zaman aşımı) hata yutulmaz: yoksa okunamayan konuşma
+  // "yanıt yok" sayılır ve yanıt vermiş kişiye takip giderdi. Hata gövdesi okunamazsa durum kodu yeter.
+  const data = await res.json().catch((e) => { if (res.ok) throw e; return {}; });
   if (!res.ok) {
     const err = new Error(`Gmail API hatası: ${data?.error?.message || res.status}`);
     err.status = res.status;
+    err.reason = data?.error?.errors?.[0]?.reason || '';
     throw err;
   }
   return data;
 }
 
 function codeError(msg, code) { const e = new Error(msg); e.code = code; return e; }
+
+// Kutuya hiç ulaşılamıyor: bağlantı yok, izin geri alınmış ya da yetki eksik. Yeniden bağlanınca düzelir.
+const isDisconnected = (e) => ['GMAIL_NOT_CONNECTED', 'GMAIL_RECONNECT'].includes(e.code) || e.status === 401
+  || (e.status === 403 && /insufficient/i.test(`${e.reason || ''} ${e.message}`));
+// Kendiliğinden geçebilecek hata: ağ (durum kodu yok), Google tarafı (5xx) ya da hız sınırı. Diğerleri (ör. geçersiz
+// alıcı, silinmiş ek) yeniden denense de düzelmez.
+const isTransient = (e) => !e.status || e.status === 429 || e.status >= 500
+  || (e.status === 403 && /ratelimit|rate limit|quota|dailylimit/i.test(`${e.reason || ''} ${e.message}`));
 
 // RFC 2047: Türkçe karakterli başlıklar için.
 const encodeHeader = (s) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`);
@@ -98,6 +111,7 @@ async function send(email, { to, cc, subject, body, html, attachments, fromName,
   const data = await gmailFetch(email, '/messages/send', {
     method: 'POST', body: JSON.stringify({ raw: Buffer.from(mime).toString('base64url'), ...(threadId ? { threadId } : {}) })
   });
+  if (!data || !data.id) throw new Error('Gmail gönderim yanıtı okunamadı'); // durum kodsuz: geçici sayılır, yeniden denemeden önce konuşmaya bakılır
   return { id: data.id, threadId: data.threadId };
 }
 
@@ -144,26 +158,57 @@ const isBounce = (from) => /mailer-daemon|postmaster|mail delivery/i.test(from);
 
 // Verilen konuşmalarda gönderdiğimiz mailden sonra gelen ve bizden olmayan mesajlar.
 // Her biri { lead_id, thread_id, message_id, from, received_at, text, bounce } olarak döner.
-async function repliesForThreads(email, threads) {
-  const out = [];
-  for (const t of threads) {
-    let thread;
-    try { thread = await gmailFetch(email, `/threads/${encodeURIComponent(t.thread_id)}?format=full`); }
-    catch (e) { if (e.status === 404) continue; throw e; }
-    const msgs = thread.messages || [];
-    const sentIdx = msgs.findIndex((m) => m.id === t.sent_message_id);
-    for (const m of msgs.slice(sentIdx + 1)) {
-      const from = header(m, 'From');
-      if ((m.labelIds || []).includes('SENT') || from.toLowerCase().includes(email)) continue;
-      out.push({
-        lead_id: t.lead_id, thread_id: t.thread_id, message_id: m.id, from, recipients: `${header(m, 'To')}, ${header(m, 'Cc')}`,
-        received_at: new Date(Number(m.internalDate)).toISOString(),
-        text: stripQuoted(bodyText(m.payload)) || m.snippet || '',
-        bounce: isBounce(from)
-      });
+// Konuşmaların hepsi okunur (aynı anda en çok READ_PARALLEL tanesi). Okunamayan konuşma diğerlerini durdurmaz, `onFail(t, e)`
+// ile bildirilir: çağıran o kişiye takip göndermemelidir. Kutuya hiç ulaşılamıyorsa hata fırlatılır. Üst üste
+// READ_GIVE_UP hatadan sonra kalanlar denenmeden okunamadı sayılır.
+const READ_PARALLEL = 3;
+const READ_GIVE_UP = 5;
+async function repliesForThreads(email, threads, onFail = (t, e) => { throw e; }) {
+  const found = new Array(threads.length);
+  let next = 0, failsInRow = 0, last = null;
+  const worker = async () => {
+    while (next < threads.length) {
+      const i = next++;
+      if (failsInRow >= READ_GIVE_UP) { onFail(threads[i], last); continue; }
+      try { found[i] = await threadReplies(email, threads[i]); failsInRow = 0; }
+      catch (e) {
+        if (isDisconnected(e)) { next = threads.length; throw e; }
+        failsInRow++; last = e;
+        onFail(threads[i], e);
+      }
     }
+  };
+  await Promise.all(Array.from({ length: Math.min(READ_PARALLEL, threads.length) }, worker));
+  return found.flatMap((x) => x || []);
+}
+
+async function threadReplies(email, t) {
+  const out = [];
+  let thread;
+  try { thread = await gmailFetch(email, `/threads/${encodeURIComponent(t.thread_id)}?format=full`); }
+  catch (e) { if (e.status === 404) return out; throw e; }
+  const msgs = thread.messages || [];
+  const sentIdx = msgs.findIndex((m) => m.id === t.sent_message_id);
+  for (const m of msgs.slice(sentIdx + 1)) {
+    const from = header(m, 'From');
+    if ((m.labelIds || []).includes('SENT') || from.toLowerCase().includes(email)) continue;
+    out.push({
+      lead_id: t.lead_id, thread_id: t.thread_id, message_id: m.id, from, recipients: `${header(m, 'To')}, ${header(m, 'Cc')}`,
+      received_at: new Date(Number(m.internalDate)).toISOString(),
+      text: stripQuoted(bodyText(m.payload)) || m.snippet || '',
+      bounce: isBounce(from)
+    });
   }
   return out;
+}
+
+// Konuşmada bizim gönderdiğimiz mesajlar: { id, sent_at, text }. Hata veren bir gönderimin aslında gidip gitmediğini anlamak için.
+async function ownMessages(email, threadId) {
+  let thread;
+  try { thread = await gmailFetch(email, `/threads/${encodeURIComponent(threadId)}?format=full`); }
+  catch (e) { if (e.status === 404) return []; throw e; }
+  return (thread.messages || []).filter((m) => (m.labelIds || []).includes('SENT'))
+    .map((m) => ({ id: m.id, sent_at: new Date(Number(m.internalDate)).toISOString(), text: bodyText(m.payload) }));
 }
 
 // Gmail'in "Aboneliği iptal et" düğmesi, gönderdiğimiz List-Unsubscribe başlığındaki adrese
@@ -181,7 +226,9 @@ async function optOutRequests(email, days = 180) {
   const list = await gmailFetch(email, `/messages?q=${q}&maxResults=100`);
   const out = [];
   for (const { id } of list.messages || []) {
-    const m = await gmailFetch(email, `/messages/${encodeURIComponent(id)}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`);
+    let m;
+    try { m = await gmailFetch(email, `/messages/${encodeURIComponent(id)}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`); }
+    catch (e) { if (e.status === 404) continue; throw e; } // arada silinmiş
     if (!OPT_OUT_SUBJECTS.some((s) => subjectKey(s) === subjectKey(header(m, 'Subject')) || subjectKey(s) === subjectKey(header(m, 'Subject')).replace(/i̇/g, 'i'))) continue;
     const from = header(m, 'From');
     const addr = (from.match(/<([^>]+)>/) || [null, from])[1].trim().toLowerCase();
@@ -192,4 +239,4 @@ async function optOutRequests(email, days = 180) {
   return out;
 }
 
-module.exports = { send, messageIdHeader, repliesForThreads, optOutRequests, OPT_OUT_SUBJECT, OPT_OUT_SUBJECT_EN, EMAIL_RE };
+module.exports = { send, messageIdHeader, repliesForThreads, ownMessages, optOutRequests, isDisconnected, isTransient, OPT_OUT_SUBJECT, OPT_OUT_SUBJECT_EN, EMAIL_RE };

@@ -10,7 +10,7 @@ const state = {
   unexpected: [],
   dns: {},
   mx: {},
-  gmail: { messages: [], revoked: [], failSend: null, seq: 0 },
+  gmail: { messages: [], revoked: [], failSend: null, failThreads: [], cutThreads: false, failSearch: null, seq: 0 },
   ai: { calls: [], next: [], research: { pauseFirst: false, results: [], text: '', companies: [] }, site: { results: [], text: '', profile: {} }, csvMapping: {}, agent: [], assistant: [], delay: 0, icpLearn: { summary: '', suggestions: [] }, thinking: {}, thinkingSeq: 0 },
   apollo: { people: [], matches: {}, calls: [], fail: null },
   lusha: { calls: [], responses: {}, fail: null },
@@ -82,13 +82,15 @@ function gmailApi(url, init) {
   const path = url.pathname.replace('/gmail/v1/users/me', '');
   const mine = state.gmail.messages.filter((m) => m.account === account);
   if (path === '/messages/send' && init.method === 'POST') {
-    if (state.gmail.failSend) { const f = state.gmail.failSend; state.gmail.failSend = null; return json({ error: { message: f.message || 'Backend Error' } }, f.status || 500); }
+    // failSend: bir sonraki gönderim hata verir. `delivered` ise mail yine de gider, yalnızca yanıtı kaybolur.
+    if (state.gmail.failSend && !state.gmail.failSend.delivered) { const f = state.gmail.failSend; state.gmail.failSend = null; return json({ error: { message: f.message || 'Backend Error' } }, f.status || 500); }
     const body = JSON.parse(init.body);
     const { headers, text, sentHtml, attachments } = parseMime(body.raw);
     const n = ++state.gmail.seq;
     const m = { account, id: `m${n}`, threadId: body.threadId || `t${n}`, labelIds: ['SENT'], internalDate: Date.now() + n,
       headers: [...headers, { name: 'Message-ID', value: `<m${n}@mail.test>` }], text, sentHtml, attachments, requestedThreadId: body.threadId || null };
     state.gmail.messages.push(m);
+    if (state.gmail.failSend) { const f = state.gmail.failSend; state.gmail.failSend = null; return json({ error: { message: f.message || 'Backend Error' } }, f.status || 500); }
     return json({ id: m.id, threadId: m.threadId });
   }
   let match;
@@ -97,10 +99,15 @@ function gmailApi(url, init) {
     return m ? json(apiMessage(m, false)) : json({ error: { message: 'Not Found' } }, 404);
   }
   if ((match = path.match(/^\/threads\/([^/]+)$/))) {
+    // failThreads: okunamayan konuşmalar ('*' hepsi).
+    if (state.gmail.failThreads.some((x) => x === '*' || x === decodeURIComponent(match[1]))) return json({ error: { message: 'Backend Error' } }, 503);
+    // cutThreads: yanıt 200 döner ama gövdesi yarıda kesilir.
+    if (state.gmail.cutThreads) return new Response('{"id": "', { status: 200, headers: { 'Content-Type': 'application/json' } });
     const msgs = mine.filter((x) => x.threadId === decodeURIComponent(match[1])).sort((a, b) => a.internalDate - b.internalDate);
     return msgs.length ? json({ id: match[1], messages: msgs.map((m) => apiMessage(m, true)) }) : json({ error: { message: 'Not Found' } }, 404);
   }
   if (path === '/messages') {
+    if (state.gmail.failSearch) return json({ error: { message: 'Backend Error' } }, state.gmail.failSearch);
     // Yalnızca uygulamanın yaptığı arama desteklenir: sorgudaki konulardan birini içeren, bizden olmayan mailler.
     // Gerçek Gmail gibi gevşek eşleşir (konunun içinde geçmesi yeter); tam eşleşmeyi uygulama kendisi denetler.
     const phrases = [...String(url.searchParams.get('q') || '').matchAll(/subject:"([^"]+)"/g)].map((x) => x[1].toLowerCase());
@@ -289,7 +296,7 @@ function assistantTurn(body) {
   const text = (t, extra = {}) => [[...lead, { type: 'text', text: t }], extra];
   const use = (tools, note) => [[...lead, ...(note ? [{ type: 'text', text: note }] : []),
     ...tools.map((t, i) => ({ type: 'tool_use', id: `toolu_${calls.length + i + 1}`, name: t.name, input: t.input || {} }))], { stop_reason: 'tool_use' }];
-  if (next && next.status) throw Object.assign(new Error('assistant'), { response: json({ type: 'error', error: { type: 'api_error', message: next.error || 'hata' } }, next.status) });
+  if (next && next.status) throw Object.assign(new Error('assistant'), { response: json({ type: 'error', error: { type: next.type || 'api_error', message: next.error || 'hata' } }, next.status) });
   if (next && next.stop_reason) return text(next.text || '', { stop_reason: next.stop_reason });
   if (next) return next.tools && !forced ? use(next.tools, next.text) : text(next.text || 'Araçsız son yanıt.');
   if (forced) return text('Araçsız son yanıt.');

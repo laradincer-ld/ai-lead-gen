@@ -461,23 +461,52 @@ function trSector(s) {
 // Şablonlar şirket adından sonra sabit ek yazar ("X'de", "X'nin"). Son sesli ve son ünsüze göre doğrusunu
 // seçer: Derimod'da, Logistics'in, Süvari'de, ALFEMO'da. Kısaltmalarda en iyi tahmindir.
 const TR_VOWELS = 'aeıioöuü';
-function trSuffix(name, kind) {
+// Yalnızca eki verir. Şablonların kullandığı türler: loc -de, abl -den, gen -(n)in, dat -(y)e. Asistanın yanıtı için
+// ayrıca: acc -(y)i, ins -(y)le, locki -deki, pl -ler, cop -dir.
+function trSuffixOnly(name, kind) {
   // Kısaltmalar okunuşlarına göre çekimlenir: "A.Ş." → "a-şe" (A.Ş.'nin), "Ltd." → "limited" (Ltd.'nin değil Ltd.'in).
   const spoken = String(name).replace(/A\.?\s?Ş\.?\s*$/, 'aşe').replace(/Ltd\.?\s*(Şti\.?)?\s*$/i, (m, sti) => (sti ? 'şirketi' : 'limited'));
   const low = spoken.toLocaleLowerCase('tr-TR').replace(/[^a-zçğıöşü]/g, '');
-  if (!low) return `${name}'${kind === 'gen' ? 'in' : kind === 'dat' ? 'e' : 'de'}`;
+  if (!low) return kind === 'gen' ? 'in' : kind === 'dat' ? 'e' : 'de';
   let v = 'e';
   for (let i = low.length - 1; i >= 0; i--) { if (TR_VOWELS.includes(low[i])) { v = low[i]; break; } }
   const last = low[low.length - 1];
   const endsVowel = TR_VOWELS.includes(last);
   const back = 'aıou'.includes(v), rounded = 'oöuü'.includes(v);
-  const voiceless = 'çfhkpsşt'.includes(last);
+  const d = 'çfhkpsşt'.includes(last) ? 't' : 'd', y = endsVowel ? 'y' : '';
   const two = back ? 'a' : 'e';
   const four = back ? (rounded ? 'u' : 'ı') : (rounded ? 'ü' : 'i');
-  if (kind === 'loc') return `${name}'${voiceless ? 't' : 'd'}${two}`;
-  if (kind === 'abl') return `${name}'${voiceless ? 't' : 'd'}${two}n`;
-  if (kind === 'gen') return `${name}'${endsVowel ? 'n' : ''}${four}n`;
-  return `${name}'${endsVowel ? 'y' : ''}${two}`; // dat
+  if (kind === 'loc') return `${d}${two}`;
+  if (kind === 'abl') return `${d}${two}n`;
+  if (kind === 'locki') return `${d}${two}ki`;
+  if (kind === 'cop') return `${d}${four}r`;
+  if (kind === 'gen') return `${endsVowel ? 'n' : ''}${four}n`;
+  if (kind === 'acc') return `${y}${four}`;
+  if (kind === 'ins') return `${y}l${two}`;
+  if (kind === 'pl') return `l${two}r`;
+  return `${y}${two}`; // dat
+}
+function trSuffix(name, kind) { return `${name}'${trSuffixOnly(name, kind)}`; }
+
+// Asistan adı görmeden yazar ("[[r1]]'e devredildi"); kod yerine ad konunca ek de ada uydurulur. Ekin türü
+// yazılışından tanınır. Tanınmayan ek, rakamla biten ad ve Latin harfi taşımayan ad olduğu gibi kalır.
+const SUFFIX_FAMILY = [[/^y?[ae]$/, 'dat'], [/^y?[ıiuü]$/, 'acc'], [/^n?[ıiuü]n$/, 'gen'], [/^[dt][ae]$/, 'loc'], [/^[dt][ae]n$/, 'abl'],
+  [/^[dt][ae]ki$/, 'locki'], [/^y?l[ae]$/, 'ins'], [/^l[ae]r$/, 'pl'], [/^[dt][ıiuü]r$/, 'cop']];
+// Son seslisi kalın olduğu hâlde ince ek alan adlar ve alıntı sözcükler (Kemal'e, Resul'ü, Petrol'e). Liste kısadır:
+// burada olmayan benzer bir sözcükte ek kalın düşer. Şablon mailler bu listeyi kullanmaz (trSuffix).
+const SOFT_ENDINGS = new Set(['kemal', 'cemal', 'celal', 'bilal', 'hilal', 'nihal', 'zuhal', 'ikbal', 'iclal', 'şevval', 'resul', 'hayal',
+  'petrol', 'metal', 'kristal', 'mineral', 'terminal', 'kontrol', 'protokol', 'alkol', 'sembol', 'global', 'dijital', 'festival', 'saat', 'seyahat', 'şefkat']);
+function trSuffixFor(name, suffix) {
+  const family = SUFFIX_FAMILY.find(([re]) => re.test(suffix));
+  const text = String(name || '').trim(), low = text.toLocaleLowerCase('tr-TR');
+  if (!family || !/[a-zçğıöşü]/.test(low) || /\d[^\p{L}\d]*$/u.test(text)) return suffix;
+  // "A.Ş." ve "Ltd." okunuşunu trSuffixOnly bilir; öbür adlar küçük harfle verilir ("AKTAŞ" kısaltma sanılmasın).
+  if (/(^|[^\p{L}])A\.?\s?Ş\.?\s*$/u.test(text) || /(^|[^\p{L}])Ltd\.?\s*(Şti\.?)?\s*$/iu.test(text)) return trSuffixOnly(text, family[1]);
+  const word = (low.match(/\p{L}+(?=[^\p{L}]*$)/u) || [''])[0];
+  // İnce okunan ad, son seslisi ince söylenmiş gibi çekilir; seslisi olmayan kısa kısaltma harf harf okunur (THY'ye).
+  if (SOFT_ENDINGS.has(word)) return trSuffixOnly(`${low} ${word.replace(/[aıou](?=[^aeıioöuü]*$)/, (v) => ({ a: 'e', ı: 'i', o: 'ö', u: 'ü' }[v]))}`, family[1]);
+  if (word.length <= 4 && /^[bcçdfgğhjklmnprsştvyz]+$/.test(word)) return trSuffixOnly(`${low}e`, family[1]);
+  return trSuffixOnly(low, family[1]);
 }
 
 const SUFFIX_KIND = { de: 'loc', da: 'loc', te: 'loc', ta: 'loc', den: 'abl', dan: 'abl', ten: 'abl', tan: 'abl',
@@ -2869,7 +2898,23 @@ const app = {
       const by = {};
       data.steps.forEach(s => { if (s.thread_id) (by[s.thread_id] = by[s.thread_id] || []).push(s); }); // konuşma kimliğine göre
       this._sequences = by;
+      this.renderFollowupAlert(data.alert);
     } catch { /* son bilinen durum gösterilir */ }
+  },
+
+  // Gönderilemeyen takipler ana sayfada görünür; yoksa kimse fark etmeden bekleyip düşerler.
+  renderFollowupAlert(a) {
+    const box = document.getElementById('followup-alert');
+    if (!box) return;
+    const lines = [];
+    if (a && a.disconnected_count) {
+      lines.push(`<div><strong>⚠ Gmail bağlantısı koptu.</strong> <span>${a.disconnected_count} takip maili bekliyor (kutu: ${esc(a.disconnected.join(', '))}).</span> <span>Kutuyu kenar çubuğundan yeniden bağlayın; takipler kaldığı yerden devam eder. ${a.hold_days} gün içinde bağlanmazsa vakti gelen takipler düşer.</span></div>`);
+    }
+    if (a && a.stuck_count) {
+      lines.push(`<div><strong>⚠ ${a.stuck_count} takip maili gönderilemiyor.</strong> <span>Neden: ${esc(a.stuck_reason || '')}.</span> <span>Her saat yeniden denenir.</span></div>`);
+    }
+    box.innerHTML = lines.join('');
+    box.classList.toggle('hidden', !lines.length);
   },
 
   // Kısa durum metni: "Takip 1/2 gönderildi · sonraki 5 Kas" / "Takip durdu: yanıt geldi".
@@ -2883,6 +2928,7 @@ const app = {
     const next = list.find(s => s.status === 'scheduled');
     const stopped = list.find(s => s.status === 'cancelled' || s.status === 'failed');
     const reasons = { reply: 'yanıt geldi', bounce: 'mail ulaşmadı', opt_out: 'listeden çıktı', 'kişi ayrıldı': 'kişi ayrıldı', 'elle durduruldu': 'elle durduruldu' };
+    if (next && next.reason) return `Takip ${sent}/${list.length} · bekliyor: ${next.reason}`;
     if (next) return `Takip ${sent}/${list.length} · sonraki ${new Date(next.due_at).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' })}`;
     if (stopped) return `Takip durdu (${stopped.status === 'failed' ? `hata: ${stopped.reason || ''}` : reasons[stopped.reason] || stopped.reason || ''})${sent ? ` · ${sent} gönderildi` : ''}`;
     return `Takip tamamlandı · ${sent}/${list.length}`;
@@ -4291,13 +4337,23 @@ ${me}`.trim());
       : `<span class="assistant-ref" data-no-i18n title="${esc(ref.company)}">${text}</span>`;
   },
 
+  // Kodun yerine konan adın düz metni (ek uyumu için; ekrana yalnızca _asstRef basar). Adı bilinmeyen kodda boştur.
+  _asstName(chat, code) {
+    const ref = (chat.refs || {})[code];
+    if (!ref || (code[0] === 'l' && ref.missing)) return '';
+    return String((code[0] === 'l' ? ref.name || ref.company : ref.name || ref.email || ref.word) || '');
+  },
+
   // Modelin yazdığı metin: önce HTML için etkisizleştirilir, sonra tek geçişte kodlar adla değiştirilir (yerine konan
-  // metin yeniden taranmaz). Bilinmeyen kod olduğu gibi kalır.
+  // metin yeniden taranmaz). Bilinmeyen kod olduğu gibi kalır. Koda kesme işaretiyle eklenen ek (esc() sonrası &#39;
+  // ya da ’) ada uydurulur: model adı görmediği için "[[r1]]'e" yazar, ekranda "Mert Uçar'a" çıkar.
   _asstText(chat, text) {
     const html = esc(text).replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
-    return html.replace(/\[\[\s*([A-Za-z]\d{1,5})\s*\]\]|(?<![\p{L}\p{N}\[])([lcdbrt]\d{1,5})(?![\p{L}\p{N}\]])/gu, (m, bracketed, bare) => {
-      if (bracketed) return this._asstRef(chat, bracketed.toLowerCase());
-      return (chat.refs || {})[bare] ? this._asstRef(chat, bare) : m;
+    return html.replace(/(?:\[\[\s*([A-Za-z]\d{1,5})\s*\]\]|(?<![\p{L}\p{N}\[])([lcdbrt]\d{1,5})(?![\p{L}\p{N}\]]))(?:(&#39;|’)(\p{Ll}{1,5})(?![\p{L}\p{N}]))?/gu, (m, bracketed, bare, mark, suffix) => {
+      const code = bracketed ? bracketed.toLowerCase() : bare;
+      if (!bracketed && !(chat.refs || {})[code]) return m;
+      const ref = this._asstRef(chat, code);
+      return suffix ? `${ref}${mark}${esc(trSuffixFor(this._asstName(chat, code), suffix))}` : ref;
     });
   },
 
@@ -4346,7 +4402,7 @@ ${me}`.trim());
         + ((r.concluded_rows || []).length ? this._asstTable(['Kişi', 'Firma', 'Sonuç', 'Tarih'], r.concluded_rows.map(x => [ref(x.person), ref(x.company), call(x.outcome), this._asstDay(x.on)])) : '');
     } else if (e.tool === 'weekly_digest') {
       const q = r.quarter || {}, w = r.last_7_days || {}, g = r.goal;
-      const status = { reached: 'Hedefe ulaşıldı', on_track: 'Hedef tutuyor', behind: 'Hedefin gerisinde', early: 'Tahmin için erken', unknown: 'Sayılamıyor' };
+      const status = Rules.GOAL_STATUS_TEXT;
       body = this._asstTable(['Dönem', 'Gönderim', 'Yanıt', 'Olumlu yanıt'], [['Son 7 gün', this._asstNum(w.sent), this._asstNum(w.replied), this._asstNum(w.positive)],
         [`${Number(q.year)} yılı ${Number(q.number)}. çeyrek`, this._asstNum(q.sent), this._asstNum(q.replied), this._asstNum(q.positive)]])
         + (g ? this._asstFacts([['Hedef', this._asstNum(g.target)], [g.metric === 'meeting' ? 'Toplantı' : 'Olumlu yanıt', this._asstNum(g.actual)], ['Hedefe oran', this._asstPct(g.pct)],

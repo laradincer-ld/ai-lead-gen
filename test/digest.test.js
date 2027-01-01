@@ -28,6 +28,17 @@ describe('özet kuralları (rules.js)', () => {
     assert.deepEqual(d.recs.map((r) => r.code), ['behind', 'waiting']);
   });
 
+  it('son 7 günde yalnızca takip gittiyse öneri "hiç mail gönderilmedi" demez: sayılan ilk maildir', () => {
+    // Özet leadin ilk gönderim tarihini sayar; takip mailleri lead kaydında durmaz. Gerçek kampanyada bir hafta önce
+    // giden ilk mailin takipleri bu hafta gitmişken "hiç mail gönderilmedi" cümlesi yanıltıyordu.
+    const d = Rules.weeklyDigest({ leads: [sent({ sent_at: '2026-11-01T09:00:00Z' })], company: {}, now: NOW });
+    const rec = d.recs.find((r) => r.code === 'no_sends');
+    assert.equal(d.week.sent, 0);
+    assert.equal(rec.text, 'Son 7 günde yeni kişiye ilk mail gönderilmedi (takip mailleri bu sayıya girmez).');
+    assert.equal(/hiç mail gönderilmedi/.test(JSON.stringify(d.recs)), false);
+    assert.equal(Rules.GOAL_STATUS_TEXT.early, 'Tahmin için erken');
+  });
+
   it('hedef yoksa gidişat üretmez; hedefe ulaşıldıysa öyle söyler', () => {
     assert.equal(Rules.weeklyDigest({ leads, company: {}, now: NOW }).goal, null);
     assert.equal(Rules.weeklyDigest({ leads, company: { goal_target: '2' }, now: NOW }).goal.status, 'reached');

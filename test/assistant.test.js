@@ -184,6 +184,49 @@ describe('asistan: kurallar (sunucusuz)', () => {
       for (const q of ['fırsat açar mısın', 'Açar ne dedi', 'açar bey', 'selim açar', 'zeynep ne dedi', 'güler yüzlü', 'AÇAR?']) assert.doesNotMatch(m(q).text, /açar|zeynep|güler|selim/i, q);
     });
 
+    it('Türkçe harfle yazılmış işlev sözcüğü adın yalnızca sadeleşmiş hâliyle eşleşiyorsa gizlenmez; adın yazılabileceği her biçim gizli kalır', () => {
+      const team = [...people, { kind: 'rep', first: 'Elif Su', last: '', email: '', code: () => 'r2' }, P('l11', 'Ali', 'Şen'), P('l12', 'Hakan', 'Özdemir'), P('l13', 'Tom', 'Gore')];
+      const m = (text) => assistant.maskQuestion(text, { people: team, companies, labels, term: () => 't1' });
+      // Gerçek denemede "şu an" sorusundaki "şu", soyadı Su olan temsilci yüzünden gizlenmiş ve soru modele eksik gitmişti.
+      assert.deepEqual(m('Zeynep Korkmaz şu an ne durumda?'), { text: '[[l2]] şu an ne durumda?', items: [{ kind: 'person', text: 'Zeynep Korkmaz', code: 'l2' }] });
+      // Cümle başındaki büyük harf ve baştan sona büyük harfle yazılmış soru ad işareti sayılmaz.
+      for (const plain of ['Şu an kampanya ne durumda? Buna göre ne yapalım?\nŞu iki konu önemli: Şu an kaç mail bekliyor?', '- Şu an durum ne', 'KAMPANYA ŞU AN NE DURUMDA'])
+        assert.deepEqual(m(plain), { text: plain, items: [] });
+      assert.equal(m('BENCE SEN NE DERSİN').text, 'BENCE [gizli sözcük t1; kişi olabilir: l11] NE DERSİN');
+      // Cümle ortasında büyük harfle ya da hitapla yazılan, kişidir.
+      assert.equal(m('toplantıda Şu ne dedi').text, 'toplantıda [[r2]] ne dedi');
+      assert.equal(m('şu hanım aradı mı').text, '[[r2]] hanım aradı mı');
+      // Ters yön serbest değildir: Türkçe harfsiz yazan kullanıcı "sen" diye Şen'i, "gore" diye Gore'u yazmış olabilir.
+      assert.equal(m('sen bakar mısın').text, '[gizli sözcük t1; kişi olabilir: l11] bakar mısın');
+      assert.equal(m('gore ne dedi').text, '[gizli sözcük t1; kişi olabilir: l13] ne dedi');
+      // Cümle başındaki işlev sözcüğü kesin kişi de sayılmaz (büyük harfi cümle başından gelir): gizlenir, kişi aday kalır.
+      assert.equal(m('Sen ne dersin?').text, '[gizli sözcük t1; kişi olabilir: l11] ne dersin?');
+      assert.equal(m('Peki. Sen ne dersin?').text, 'Peki. [gizli sözcük t1; kişi olabilir: l11] ne dersin?');
+      assert.equal(m('Bence Şen ne dedi').text, 'Bence [[l11]] ne dedi');
+      // İşlev sözcüğü olmayan ad cümle başında eskisi gibi kişidir.
+      assert.equal(m('Zeynep ne dedi?').text, '[[l2]] ne dedi?');
+      // Adın kendisi gibi yazılan sözcük gizli kalır.
+      assert.equal(m('su ne dedi').text, '[gizli sözcük t1; kişi olabilir: r2] ne dedi');
+      assert.equal(m('şen ne dedi').text, '[gizli sözcük t1; kişi olabilir: l11] ne dedi');
+      assert.equal(m('ozdemir ne dedi').text, '[gizli sözcük t1; kişi olabilir: l12] ne dedi');
+      assert.equal(m('Elif Su ve Ali Şen').text, '[[r2]] ve [[l11]]');
+      // Kayıttaki adın yazılabileceği hiçbir biçim modele gitmez.
+      const words = (s) => s.toLocaleLowerCase('tr-TR').split(/[^\p{L}\p{N}]+/u);
+      for (const q of ['su ne dedi', 'Su ne dedi', 'SU?', 'şen ne dedi', 'sen ne dedi', 'Sen ne dedi', 'SEN NE DEDİ', 'bence Sen', 'ozdemir ne dedi', 'özdemir', 'ÖZDEMİR', 'gore', 'Gore ne dedi', 'elif su', 'Su Hanım', 'sen bey', 'şu hanım', 'Şu\'nun payı'])
+        assert.equal(words(m(q).text).some((w) => ['su', 'şu', 'şen', 'sen', 'ozdemir', 'özdemir', 'gore', 'elif', 'ali', 'hakan', 'tom'].includes(w)), false, q);
+      // Sektör ya da firma sözcüğü de olan ad, Türkçe harfli yazılsa da gizli kalır (hangi yazımın kayıtta durduğu bilinmez).
+      const tagged = assistant.maskQuestion('şu an ne durumda', { people: team, companies, labels: new Set([...labels, 'su']), term: () => 't1' });
+      assert.equal(tagged.text, '[gizli sözcük t1; kişi olabilir: r2] an ne durumda');
+      // Kayıt Türkçe harfsiz tutulmuş olabilir ("Sahin", "Dogru", "Gun"): kullanıcı adı doğru yazınca da gizlenir. İstisna
+      // yalnızca işlev sözcükleri içindir ve listede Türkçe harfli ad ya da soyadı yoktur.
+      const plainRecords = [P('l21', 'Cagri', 'Sahin'), P('l22', 'Emre', 'Dogru'), P('l23', 'Ece', 'Gun'), P('l24', 'Ali', 'Oz'), P('l25', 'Su', 'Gul')];
+      const a = (text) => assistant.maskQuestion(text, { people: plainRecords, companies: [], labels: new Set(), term: () => 't1' }).text;
+      assert.equal(a('şahin ne dedi'), '[gizli sözcük t1; kişi olabilir: l21] ne dedi');
+      assert.equal(a('çağrı şahin ne dedi'), '[[l21]] ne dedi');
+      assert.equal(a('bu doğru mu, gün içinde öz bir yanıt gelir mi, gül gibi'), 'bu [gizli sözcük t1; kişi olabilir: l22] mu, [gizli sözcük t1; kişi olabilir: l23] içinde [gizli sözcük t1; kişi olabilir: l24] bir yanıt gelir mi, [gizli sözcük t1; kişi olabilir: l25] gibi');
+      assert.equal(a('şu an durum ne'), 'şu an durum ne');
+    });
+
     it('gizlenenleri kullanıcıya göstermek için listeler', () => {
       const out = mask('Serkan Aydın ve Anadolu Tekstil; a@b.example, 0532 123 45 67');
       assert.deepEqual(out.items.map((i) => [i.kind, i.text, i.code || null]).sort(),
@@ -264,6 +307,9 @@ describe('asistan: modele giden veri ve araçlar', () => {
     assert.deepEqual([d.scope, d.mode, d.quarter.sent, d.quarter.replied, d.quarter.positive, d.last_7_days], ['all_campaigns', digest.mode, digest.quarter.sent, digest.quarter.replied, digest.quarter.positive, digest.week]);
     assert.deepEqual([d.goal.target, d.goal.actual, d.goal.pct, d.goal.status, d.goal.projected_at_quarter_end], [4, digest.goal.actual, digest.goal.pct, digest.goal.status, digest.goal.projected]);
     assert.deepEqual(d.recommendations, digest.recs.map((r) => r.text));
+    // Durum kodu modele Türkçe karşılığıyla gider (gerçek denemede yanıta "early" kodu sızdı); gönderim sayısının ilk mail olduğu yazılır.
+    assert.equal(d.goal.status_text, Rules.GOAL_STATUS_TEXT[digest.goal.status]);
+    assert.match(d.counting_note, /yalnızca ilk mail/);
 
     const crm = evidence(chat, 'crm_deals');
     assert.deepEqual([crm.status, crm.open.count, crm.open.amount, crm.stale.count, crm.won_last_7_days.count], ['ok', digest.crm.open.count, digest.crm.open.amount, digest.crm.stale.count, digest.crm.won_week.count]);
@@ -649,8 +695,16 @@ describe('asistan: tur akışı, eşzamanlılık ve hafıza', () => {
   it('model hatası, reddetme ve yarıda kesilme soruyu hata iletisiyle kapatır; sohbet yeni soruya açık kalır', async () => {
     await script(s, { status: 400, error: 'geçersiz istek' });
     const failed = await ask(c, 'Kampanya ne durumda?');
-    assert.match(answer(failed).error, /^Model yanıt vermedi: /);
+    // Ekrana API'nin ham gövdesi (durum kodu ve JSON) değil, içindeki okunur ileti çıkar.
+    assert.equal(answer(failed).error, 'Model yanıt vermedi: Claude API isteği reddetti: geçersiz istek');
     assert.equal(failed.status, 'idle');
+    // Sık görülen iki durum kullanıcının diliyle anlatılır: kredinin bitmesi ve API'nin yoğunluğu (SDK iki kez yeniden dener).
+    await script(s, { status: 400, type: 'invalid_request_error', error: 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.' });
+    assert.equal(answer(await ask(c, 'Kredi', { id: failed.id })).error, 'Model yanıt vermedi: Claude API kredisi yetersiz; Anthropic Console\'dan kredi yükleyin');
+    const overloaded = { status: 529, type: 'overloaded_error', error: 'Overloaded' };
+    await script(s, overloaded, overloaded, overloaded);
+    assert.equal(answer(await ask(c, 'Yoğunluk', { id: failed.id })).error, 'Model yanıt vermedi: Claude API şu an yoğun; biraz sonra yeniden sorun');
+    for (const turn of (await c.get(`/api/assistant/chats/${failed.id}`)).data.chat.turns) assert.doesNotMatch(String(turn.error || ''), /[{}]|"type"|\b(400|529)\b/, 'ham gövde ya da durum kodu ekrana çıkmaz');
     await script(s, { stop_reason: 'refusal', text: '' });
     assert.equal(answer(await ask(c, 'Bir soru', { id: failed.id })).error, 'Model bu soruyu yanıtlamayı reddetti');
     await script(s, { stop_reason: 'max_tokens', text: 'yarım' });
@@ -819,6 +873,27 @@ describe('asistan (tarayıcı): onay, tek fırsat ve ekrana güvenli çizim', ()
     assert.deepEqual([ui.app.statusLabel('sent'), ui.app.statusLabel('candidate')], ['Gönderildi', 'Aday']);
     // Satır içi işleyiciye yalnızca sayısal kimlik girer.
     for (const m of html.matchAll(/onclick="([^"]*)"/g)) assert.match(m[1], /^app\.(openLeadModal\(\d+\);return false|assistant(Confirm|Dismiss)\(&quot;p\d+&quot;\))$/);
+  });
+
+  it('modelin koda eklediği hâl eki, ad yerine konunca adın son hecesine uydurulur', () => {
+    // Model adı görmeden yazar ("[[r1]]'e"); gerçek denemede ekranda "Mert Uçar'e", "Elif Su'in" çıkmıştı.
+    const fix = ui.get('trSuffixFor');
+    const cases = [['Mert Uçar', 'e', 'a'], ['Elif Su', 'in', 'nun'], ['Gizem Aksoy', 'i', 'u'], ['Ege Mobilya', 'e', 'ya'], ['Ege Mobilya', 'in', 'nın'], ['Pamukova Tekstil', 'dan', 'den'],
+      ['Ayşe Yurt', 'den', 'tan'], ['Canan Bulut', 'de', 'ta'], ['Barış Uysal', 'le', 'la'], ['Ece', 'le', 'yle'], ['Melis Aktaş', 'i', 'ı'], ['MELİS AKTAŞ', 'e', 'a'], ['Hakan Özdemir', 'a', 'e'], ['Gül', 'ın', 'ün'],
+      ['Moda Sepeti', 'daki', 'deki'], ['Yurt', 'deki', 'taki'], ['Ufuk', 'ler', 'lar'], ['İPEK ŞAHİN', 'a', 'e'], ['Mert Uçar', 'ye', 'a'], ['Ece', 'i', 'yi'], ['Mert Uçar', 'dir', 'dır'], ['Onur', 'dir', 'dur'],
+      // İnce okunan adlar ve alıntı sözcükler; okunuşuna göre çekilen kısaltmalar.
+      ['Ali Kemal', 'a', 'e'], ['Resul', 'u', 'ü'], ['Aytemiz Petrol', 'a', 'e'], ['Kaya Saat', 'da', 'te'], ['Erdal', 'e', 'a'],
+      ['Anadolu Tekstil A.Ş.', 'e', 'ye'], ['Örnek Ltd. Şti.', 'in', 'nin'], ['Kuzey Ltd', 'ye', 'e'], ['THY', 'a', 'ye'], ['Öztürk BMC', 'in', 'nin'], ['Plan B', 'e', 'ye'], ['Depo 3 (İzmir)', 'ya', 'e']];
+    for (const [name, given, expected] of cases) assert.equal(fix(name, given), expected, `${name}'${given}`);
+    // Tanınmayan ek, rakamla biten ad, İngilizce iyelik, Latin harfi taşımayan ad ve adı bilinmeyen kod olduğu gibi kalır.
+    assert.deepEqual([fix('Depo 3', 'e'), fix('Şube 12.', 'a'), fix('Jane Smith', 's'), fix('Mert Uçar', 'mış'), fix('', 'a'), fix('王伟', 'a')], ['e', 'a', 's', 'mış', 'a', 'a']);
+    // Şablon maillerin kullandığı işlev aynı sonucu vermeyi sürdürür.
+    assert.equal(ui.get('trSuffix')('Migros', 'abl'), 'Migros\'tan');
+    const chat = { refs: { r1: { name: 'Mert Uçar' }, r2: { name: 'Elif Su' }, c1: { name: 'Ege Mobilya' }, c2: { name: '<b>Kötü</b> Gıda' }, l1: { lead_id: 1, name: '', company: '', missing: true } } };
+    const html = ui.app._asstText(chat, '[[r1]]\'e devredilmedi; **[[r2]]\'in** payı, [[c1]]’den gelen yanıt, r1\'i ara. [[r9]]\'e, [[r1]]\'s, [[c2]]\'e, [[r1]] \'e, [[l1]]\'e, [[r1]]\'ekip');
+    for (const needle of ['Mert Uçar</span>&#39;a devredilmedi', '<strong><span class="assistant-ref" data-no-i18n>Elif Su</span>&#39;nun</strong> payı', 'Ege Mobilya</span>’dan gelen', 'Mert Uçar</span>&#39;ı ara', 'r9</span>&#39;e,',
+      'Mert Uçar</span>&#39;s,', '&lt;b&gt;Kötü&lt;/b&gt; Gıda</span>&#39;ya', 'Mert Uçar</span> &#39;e', 'silinmiş kayıt</span>&#39;e', 'Mert Uçar</span>&#39;ekip']) assert.ok(html.includes(needle), `${needle}\n${html}`);
+    assert.equal(/<b>/.test(html), false);
   });
 
   it('öneri onaylanmadan CRM\'e istek gitmez; onaylanınca tam bir fırsat açılır, ikinci tıklama ikincisini açmaz', async () => {

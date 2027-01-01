@@ -13,6 +13,7 @@ const sequences = require('./sequences');
 const optout = require('./optout');
 const demo = require('./demo');
 const agent = require('./agent');
+const assistant = require('./assistant');
 const rules = require('./public/rules.js'); // tarayıcıyla ortak iş kuralları
 const digestLib = require('./digest');
 const crypto = require('crypto');
@@ -180,6 +181,7 @@ app.post('/api/records/reset', wrap(async (req, res) => {
   await db.run('DELETE FROM attachments WHERE profile_id = ?', [profile]); // kampanyalarla birlikte ek dosyalar da
   await db.run('DELETE FROM prospects WHERE profile_id = ?', [profile]); // aday havuzu ve kararlar da
   await db.run('DELETE FROM agent_runs WHERE profile_id = ?', [profile]); // ajan çalıştırmaları (bulunan kişiler dahil)
+  await db.run('DELETE FROM assistant_chats WHERE profile_id = ?', [profile]); // asistan sohbetleri (kodların karşılığı olan adlar dahil)
   res.json({ success: true, deleted: n });
 }));
 
@@ -215,6 +217,7 @@ app.post('/api/admin/reset', wrap(async (req, res) => {
   await db.run('DELETE FROM campaigns');
   await db.run('DELETE FROM prospects');
   await db.run('DELETE FROM agent_runs');
+  await db.run('DELETE FROM assistant_chats');
   await db.run('DELETE FROM attachments');
   await db.run(`INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?)`,
     ['reset_at', JSON.stringify(new Date().toISOString()), new Date().toISOString()]);
@@ -349,7 +352,7 @@ app.get('/api/history/export.csv', wrap(async (req, res) => {
     ['scenario', 'Senaryo'], ['subject', 'Konu'], ['body', 'İçerik'], ['category', 'Yanıt sınıfı'], ['rep', 'Temsilci'],
     ['source', 'Kaynak'], ['note', 'Not'], ['recorded_at', 'Kayıt zamanı']];
   // = + - @ ile başlayan hücreyi Excel formül sayar (yanıt metni dışarıdan gelir); başına ' konarak metin yapılır.
-  const cell = (v) => { const t = String(v ?? ''); return `"${(/^[=+\-@\t\r]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`; };
+  const cell = rules.csvCell;
   // Zaman ISO (UTC) saklanır; CSV'de Türkiye saatiyle okunur biçimde verilir.
   const trTime = (iso) => { const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' }); };
   const lines = [cols.map(([, h]) => cell(h)).join(',')];
@@ -2063,6 +2066,22 @@ agent.install(app, {
   names: { bareDomain, normalizeCompanyName, companyNamesMatch },
   contacts: { titleVariants: contactTitleVariants, rank: rankContacts },
   suppressed: async (profile) => new Set((await suppressionList(profile)).map((s) => s.email))
+});
+// ── Asistan ── (bkz. assistant.js) Verilen her şey yalnızca okur: asistanın CRM'e ya da Gmail'e yazan bir bağımlılığı
+// yoktur. Fırsatı, kullanıcı ekranda onaylayınca tarayıcı /api/crm/sync ile açar.
+assistant.install(app, {
+  db, llm, wrap, loadState, validProfile,
+  limits: { aiUsed: aiUsedLast24h, aiLimit },
+  crmConfigured: () => hubspot.isConfigured(),
+  read: {
+    leads: async (profile) => (await db.all('SELECT id, campaign_id, data FROM leads WHERE profile_id = ?', [profile]))
+      .map((x) => ({ ...db.parseJson(x.data), id: Number(x.id), campaign_id: x.campaign_id == null ? null : Number(x.campaign_id) })),
+    sequences: (profile) => db.all('SELECT lead_id, thread_id, step, due_at, status, reason, sent_at FROM scheduled_sends WHERE profile_id = ? ORDER BY lead_id, step, id', [profile]),
+    suppressed: suppressionList,
+    digest: (profile) => buildDigest(profile),
+    crm: (company) => crmSummary(company),
+    mailboxes: poolStatus
+  }
 });
 
 const PROSPECT_LIMIT = 400;

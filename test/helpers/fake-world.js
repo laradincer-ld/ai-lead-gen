@@ -11,7 +11,7 @@ const state = {
   dns: {},
   mx: {},
   gmail: { messages: [], revoked: [], failSend: null, seq: 0 },
-  ai: { calls: [], next: [], research: { pauseFirst: false, results: [], text: '', companies: [] }, site: { results: [], text: '', profile: {} }, csvMapping: {}, agent: [], icpLearn: { summary: '', suggestions: [] } },
+  ai: { calls: [], next: [], research: { pauseFirst: false, results: [], text: '', companies: [] }, site: { results: [], text: '', profile: {} }, csvMapping: {}, agent: [], assistant: [], delay: 0, icpLearn: { summary: '', suggestions: [] }, thinking: {}, thinkingSeq: 0 },
   apollo: { people: [], matches: {}, calls: [], fail: null },
   lusha: { calls: [], responses: {}, fail: null },
   hunter: { calls: [], finder: {}, verifier: {}, domains: {}, companies: {}, fail: null },
@@ -148,6 +148,30 @@ async function vertexAi(url, init) {
     usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 }, modelVersion: out.model });
 }
 
+// Düşünme blokları. Gerçek API (Claude Opus 5.5 ve sonrası) bir düşünme bloğunu üretildiği andaki konuşmaya bağlar:
+// sistem istemi, araç listesi ve bloktan önceki bütün mesajlar. Öncesi değişmiş bir blok geri gönderilirse istek
+// 400 ile reddedilir (gerçek denemede asistanın aynı sohbetteki ikinci sorusu böyle reddedildi: önceki sorunun araç
+// sonucu kısaltılmıştı). Sahte model bloğu yalnızca senaryo adımı `thinking: true` taşıyorsa üretir.
+const prefixOf = (body, upTo) => require('node:crypto').createHash('sha1')
+  .update(JSON.stringify([body.system, [...(body.tools || [])].sort((a, b) => String(a.name).localeCompare(String(b.name))), body.messages.slice(0, upTo)])).digest('hex');
+function thinkingBlock(body) {
+  const signature = `sig-${++state.ai.thinkingSeq}`;
+  state.ai.thinking[signature] = prefixOf(body, body.messages.length);
+  return { type: 'thinking', thinking: '', signature };
+}
+function checkThinking(body) {
+  for (let i = 0; i < (body.messages || []).length; i++) {
+    const m = body.messages[i];
+    if (m.role !== 'assistant' || !Array.isArray(m.content)) continue;
+    for (let k = 0; k < m.content.length; k++) {
+      if (m.content[k].type !== 'thinking' || state.ai.thinking[m.content[k].signature] === prefixOf(body, i)) continue;
+      return json({ type: 'error', error: { type: 'invalid_request_error',
+        message: `messages.${i}.content.${k}: Invalid \`signature\` in \`thinking\` block. The block is bound to a different conversation. Remove the block, or set \`thinking.block_binding.prefix_mismatch_behavior\` to "drop_block".` } }, 400);
+    }
+  }
+  return null;
+}
+
 function anthropic(init, via = { via: 'anthropic' }) {
   try { return anthropicReply(init, via); }
   catch (e) { if (e.response) return e.response; throw e; }
@@ -158,16 +182,21 @@ function anthropicReply(init, via) {
   const isReply = String(body.system).includes('sınıflandırıyor');
   const searching = (body.tools || []).some((t) => /^web_search_/.test(t.type));
   const agentic = (body.tools || []).some((t) => t.name === 'research_companies');
+  const assisting = (body.tools || []).some((t) => t.name === 'propose_deal');
   const sys = String(body.system);
-  const kind = agentic ? 'agent' : searching ? (sys.includes('web sitesini inceleyen') ? 'site' : 'research') : sys.includes('web sitesi incelemesindeki') ? 'site_extract'
+  const kind = agentic ? 'agent' : assisting ? 'assistant' : searching ? (sys.includes('web sitesini inceleyen') ? 'site' : 'research') : sys.includes('web sitesi incelemesindeki') ? 'site_extract'
     : sys.includes('pazar araştırması metnindeki') ? 'research_extract'
     : String(body.system).includes('sütunlarını eşleştiriyorsun') ? 'csv' : sys.includes('yanıt sonuçlarını inceleyen') ? 'icp_learn'
     : sys.includes('telefon konuşma notu hazırlıyorsun') ? 'call_brief' : isReply ? 'reply' : 'email';
   state.ai.calls.push({ kind, model: body.model, system: String(body.system), user, tools: body.tools || null, turns: body.messages.length,
-    betas: init.headers ? new Headers(init.headers).get('anthropic-beta') : null, fallbacks: body.fallbacks === undefined ? null : body.fallbacks, output_config: body.output_config || null, ...via });
+    betas: init.headers ? new Headers(init.headers).get('anthropic-beta') : null, fallbacks: body.fallbacks === undefined ? null : body.fallbacks, output_config: body.output_config || null,
+    tool_choice: body.tool_choice || null, max_tokens: body.max_tokens || null, ...via });
+  const unbound = checkThinking(body);
+  if (unbound) return unbound;
   const reply = (content, extra = {}) => json({ id: 'msg_test', type: 'message', role: 'assistant', model: body.model, stop_reason: 'end_turn', stop_details: null,
     content, usage: { input_tokens: 1, output_tokens: 1 }, ...extra });
   if (kind === 'agent') return reply(...agentTurn(body));
+  if (kind === 'assistant') return reply(...assistantTurn(body));
   if (kind === 'research') {
     // state.ai.research: { pauseFirst, results: [{ url, title }], text }. İlk turda "pause_turn" ile yarım kalabilir.
     const r = state.ai.research;
@@ -236,6 +265,51 @@ function agentTurn(body) {
   if (!calls.some((c) => c.name === 'find_contacts')) return use([{ name: 'find_contacts', input: { companies: found.map((c) => c.ref), titles: '' } }], 'Bulunan firmalarda karar vericiyi arıyorum.');
   const withContact = of('find_contacts').flatMap((r) => r.contacts || []).filter((c) => c.found).map((c) => c.ref);
   return use([{ name: 'finish', input: { summary: `${withContact.length} firma hazır.`, picks: withContact.map((ref) => ({ ref, reason: 'Hedefe uygun, kişi bulundu.' })) } }]);
+}
+
+// Asistan: state.ai.assistant sırasındaki adımlar oynatılır (ajanla aynı biçim: { text, tools: [{ name, input }] },
+// { status, error }, { stop_reason, text }). `tool_choice: none` gelen turda gerçek model gibi yalnızca metin döner.
+// Adım `thinking: true` taşıyorsa yanıt bir düşünme bloğuyla başlar (bkz. thinkingBlock).
+// Sıra boşsa basit bir asistan gibi davranır: soruya göre bir okuma aracı çağırır, sonra kısa bir metinle yanıtlar;
+// "fırsat aç" denirse önce yanıtları okur, sonra fırsatı olmayan ilk olumlu yanıt için öneri hazırlar.
+function assistantTurn(body) {
+  const calls = [], results = {};
+  let question = '', sinceQuestion = [];
+  for (const m of body.messages) {
+    if (typeof m.content === 'string') { if (m.role === 'user') { question = m.content; sinceQuestion = []; } continue; }
+    for (const b of m.content) {
+      if (b.type === 'text' && m.role === 'user') { question = b.text; sinceQuestion = []; }
+      if (b.type === 'tool_use') { calls.push(b); sinceQuestion.push(b); }
+      if (b.type === 'tool_result') { try { results[b.tool_use_id] = JSON.parse(b.content); } catch { results[b.tool_use_id] = { error: String(b.content) }; } }
+    }
+  }
+  const forced = body.tool_choice && body.tool_choice.type === 'none';
+  const next = state.ai.assistant.shift();
+  const lead = next && next.thinking ? [thinkingBlock(body)] : [];
+  const text = (t, extra = {}) => [[...lead, { type: 'text', text: t }], extra];
+  const use = (tools, note) => [[...lead, ...(note ? [{ type: 'text', text: note }] : []),
+    ...tools.map((t, i) => ({ type: 'tool_use', id: `toolu_${calls.length + i + 1}`, name: t.name, input: t.input || {} }))], { stop_reason: 'tool_use' }];
+  if (next && next.status) throw Object.assign(new Error('assistant'), { response: json({ type: 'error', error: { type: 'api_error', message: next.error || 'hata' } }, next.status) });
+  if (next && next.stop_reason) return text(next.text || '', { stop_reason: next.stop_reason });
+  if (next) return next.tools && !forced ? use(next.tools, next.text) : text(next.text || 'Araçsız son yanıt.');
+  if (forced) return text('Araçsız son yanıt.');
+  const q = question.toLocaleLowerCase('tr-TR');
+  const done = (name) => sinceQuestion.filter((c) => c.name === name).map((c) => results[c.id] || {});
+  if (/fırsat (aç|öner)|(open|propose) (a |crm )?deals?/.test(q)) {
+    if (!done('list_replies').length) return use([{ name: 'list_replies', input: { category: 'positive' } }]);
+    if (!done('propose_deal').length) {
+      const row = (done('list_replies')[0].rows || []).find((r) => !r.has_deal);
+      if (row) return use([{ name: 'propose_deal', input: { person: row.person, reason: 'Olumlu yanıt verdi; fırsat henüz açılmamış.' } }]);
+      return text('Sahte model: fırsatı olmayan olumlu yanıt yok.');
+    }
+    const out = done('propose_deal')[0];
+    return text(out.error ? `Sahte model: öneri hazırlanamadı. ${out.error}` : `Sahte model: [[${out.person}]] için fırsat önerisi hazırladım; onay sizde.`);
+  }
+  if (sinceQuestion.length) return text(`Sahte model yanıtı (gerçek Claude değil). Okunan araç: ${sinceQuestion.map((c) => c.name).join(', ')}.`);
+  const tool = /yanıt|repl/.test(q) ? 'list_replies' : /ara(ma|y)|call/.test(q) ? 'call_list' : /hedef|çeyrek|goal|quarter/.test(q) ? 'weekly_digest'
+    : /crm|fırsat|deal/.test(q) ? 'crm_deals' : /takip|follow/.test(q) ? 'scheduled_followups' : /kutu|limit|mailbox|bounce/.test(q) ? 'sending_status'
+    : /lead|firma|compan/.test(q) ? 'find_leads' : 'campaign_overview';
+  return use([{ name: tool, input: {} }]);
 }
 
 // ── Apollo ──
@@ -351,7 +425,10 @@ global.fetch = async (input, init = {}) => {
   if (['127.0.0.1', 'localhost'].includes(url.hostname)) return realFetch(input, init);
   if (url.hostname === 'oauth2.googleapis.com') return googleToken(new URLSearchParams(String(init.body)));
   if (url.hostname === 'gmail.googleapis.com') return gmailApi(url, init);
-  if (url.hostname === 'api.anthropic.com') return anthropic(init);
+  if (url.hostname === 'api.anthropic.com') {
+    if (state.ai.delay) await new Promise((r) => setTimeout(r, state.ai.delay));
+    return anthropic(init);
+  }
   if (url.hostname === 'aiplatform.googleapis.com' || url.hostname.endsWith('-aiplatform.googleapis.com')) return vertexAi(url, init);
   if (url.hostname === 'api.apollo.io') return apolloApi(url, init);
   if (url.hostname === 'api.lusha.com') return lushaApi(url, init);

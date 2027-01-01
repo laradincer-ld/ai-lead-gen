@@ -11,7 +11,7 @@ describe('demo modu (sunucu)', () => {
   let s, c;
   before(async () => { s = await startServer({ env: { DEMO_MODE: '1' } }); c = s.client(); });
   after(() => s.stop());
-  const counts = () => Object.fromEntries(['app_state', 'campaigns', 'leads', 'interaction_history', 'prospects'].map((t) => [t, s.db().prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n]));
+  const counts = () => Object.fromEntries(['app_state', 'campaigns', 'leads', 'interaction_history', 'prospects', 'agent_runs', 'assistant_chats', 'ai_usage'].map((t) => [t, s.db().prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n]));
 
   it('açılışta örnek veri yüklenir ve her yanıt demo olduğunu bildirir', async () => {
     const st = await c.get('/api/state');
@@ -26,6 +26,21 @@ describe('demo modu (sunucu)', () => {
     const [run] = (await c.get('/api/agent/runs?profile=main')).data.runs;
     assert.deepEqual([run.status, run.result.leads.length, run.used.research], ['done', 4, 2]);
     assert.ok(run.steps.some((x) => x.type === 'note') && !('messages' in run));
+    // Asistanın örnek sohbeti: üç hazır sorunun kayıtlı yanıtı. Model konuşması dönmez; adlar yalnızca `refs`'te durur.
+    const a = (await c.get('/api/assistant/chats?profile=main')).data;
+    assert.deepEqual([a.configured, a.chats.length], [false, 1]);
+    const [chat] = a.chats;
+    assert.equal('messages' in chat, false);
+    assert.deepEqual(chat.turns.map((t) => t.role), ['user', 'assistant', 'user', 'assistant', 'user', 'assistant']);
+    const answers = chat.turns.filter((t) => t.role === 'assistant');
+    for (const t of answers) assert.deepEqual([t.sim, t.error, t.proposals.length], [true, null, 0], t.text);
+    assert.deepEqual(answers.map((t) => t.tools.map((x) => x.tool).join()), ['campaign_overview,weekly_digest', 'call_list', 'list_replies,propose_deal']);
+    // Simülasyon verisinden fırsat önerisi çıkmaz: denenen öneriyi uygulama reddetmiştir.
+    assert.deepEqual(answers[2].rejected.map((r) => r.why), ['simulated']);
+    const names = rec.leads.map((l) => `${l.data.contact_name} ${l.data.contact_surname}`);
+    const person = chat.refs[answers[2].rejected[0].person];
+    assert.ok(names.includes(person.name), person.name);
+    for (const t of answers) for (const n of names) assert.equal(t.text.includes(n), false, 'yanıt metninde ad değil kod durur');
     const me = (await c.get('/api/me')).data;
     assert.deepEqual([me.auth_enabled, me.email, me.gmail_connected], [false, null, false]);
     assert.equal((await c.get('/api/ai/status')).data.configured, false);
@@ -34,6 +49,7 @@ describe('demo modu (sunucu)', () => {
   it('hiçbir yazma isteği kabul edilmez ve veri değişmez', async () => {
     const before = counts();
     const pool = (await c.get('/api/potential?profile=main')).data;
+    const chatId = (await c.get('/api/assistant/chats?profile=main')).data.chats[0].id;
     const attempts = [
       c.put('/api/state/company', { value: { name: 'Ele geçirildi' } }),
       c.post('/api/records/sync', { profile_id: 'main', leads: { upsert: [{ id: 99, data: { id: 99 } }], remove: [] } }),
@@ -43,6 +59,10 @@ describe('demo modu (sunucu)', () => {
       c.post('/api/potential/feedback', { id: pool.rows[0].id, verdict: 'not_worth' }),
       c.post('/api/potential/demo', { seed: 1 }),
       c.post('/api/agent/runs', { profile_id: 'main', goal: 'Demo ziyaretçisinin hedefi burada', target: 3, icp: {} }),
+      c.post('/api/assistant/chats', { profile_id: 'main', text: 'Kampanya ne durumda?' }),
+      c.post(`/api/assistant/chats/${chatId}/message`, { text: 'Kampanya ne durumda?' }),
+      c.post(`/api/assistant/chats/${chatId}/step`),
+      c.post(`/api/assistant/chats/${chatId}/proposals/p1`, { outcome: 'confirming' }),
       c.post('/api/gmail/send', { to: 'a@x.example', subject: 'x', body: 'y' }),
       c.post('/api/inbox/sync', { profile_id: 'main' }),
       c.post('/api/cron/tick', {}),
@@ -125,6 +145,70 @@ describe('demo modu (tarayıcı)', () => {
     assert.equal((await c.get('/api/state')).data.company.name, 'Lojiq');
     assert.equal((await c.get('/api/records?profile=main')).data.campaigns.length, 1);
     assert.ok(!ui.toasts.some((t) => t.type === 'error'), JSON.stringify(ui.toasts));
+  });
+
+  it('Asistan sayfası: hazır sorular kayıtlı canlandırmayı açar; soru yazılamaz ve sunucuya istek gitmez', async () => {
+    const thread = () => ui.element('assistant-thread').innerHTML;
+    const serverChat = async () => JSON.stringify((await c.get('/api/assistant/chats?profile=main')).data.chats);
+    const before = await serverChat();
+    ui.app.navigate('assistant');
+    await ui.app.loadAssistantPage();
+    assert.equal(ui.element('assistant-input').disabled, true);
+    assert.equal(ui.element('assistant-send').disabled, true);
+    assert.match(ui.element('assistant-note').textContent, /^Demo modunda asistana soru yazılamaz \(model çağrısı yapılmaz\)\. Hazır soruların yanıtları bir canlandırmadır/);
+    assert.equal(ui.element('assistant-starters').innerHTML.split('<button').length - 1, 3);
+    assert.equal(thread().includes('assistant-user'), false, 'ziyaretçi bir soru seçmeden yanıt gösterilmez');
+    assert.equal(ui.element('assistant-usage').textContent, '');
+    assert.equal(ui.element('assistant-history').innerHTML, '', 'demoda sohbet geçmişi listelenmez');
+
+    ui.app.assistantStarter(1);
+    let html = thread();
+    assert.equal(html.split('assistant-user').length - 1, 1);
+    assert.match(html, /<div data-no-i18n>Bugün kimi aramalıyım\?<\/div>/);
+    assert.match(html, /Asistan <span class="badge badge-pending">Canlandırma<\/span> <span class="badge badge-pending">Simülasyon verisi: gerçek gönderim sonucu değildir<\/span>/);
+    // Kodlar örnek verideki adlarla değişir: aranacak kişiler mail gönderilmiş, yanıt vermemiş leadlerdir.
+    const leads = ui.store.getLeads();
+    const linked = [...html.matchAll(/onclick="app\.openLeadModal\((\d+)\);return false">([^<]+)<\/a>/g)].map((m) => ({ lead: leads.find((l) => l.id === Number(m[1])), name: m[2] }));
+    assert.ok(new Set(linked.map((x) => x.lead.id)).size >= 5, 'listenin başındaki kişiler adlarıyla görünür');
+    for (const x of linked) {
+      assert.equal(x.name, `${x.lead.contact_name} ${x.lead.contact_surname}`);
+      assert.ok(['sent', 'opened'].includes(x.lead.status) && !x.lead.reply, x.name);
+    }
+    // Firma adları kayıtlı sohbetle gelir (ziyaretçinin tarayıcıda değiştirdiği ad değil, örnek verideki ad).
+    const firms = [...html.matchAll(/<span class="assistant-ref" data-no-i18n>([^<]+)<\/span>/g)].map((m) => m[1]);
+    assert.ok(new Set(firms).size >= 5 && !firms.includes('Ziyaretçi Değiştirdi'), firms.join());
+    assert.equal(/\[\[[lcr]\d+\]\]/.test(html), false, 'çözülmemiş kod kalmaz');
+    assert.match(html, /<h4>Arama listesi <span class="badge badge-pending">Simülasyon<\/span><\/h4>/);
+
+    ui.app.assistantStarter(2);
+    html = thread();
+    assert.equal(html.split('assistant-user').length - 1, 2, 'seçilen sorular sırayla eklenir');
+    assert.match(html, /<span>Asistan bir fırsat önermek istedi, uygulama reddetti:<\/span> <a [^>]+>[^<]+<\/a> — <span>yalnızca simülasyon gönderimi var; gerçek olmayan veriyle CRM'de fırsat açılmaz<\/span>/);
+    assert.equal(html.includes('assistantConfirm') || html.includes('Öneri: CRM'), false, 'demoda öneri kartı ve onay düğmesi yoktur');
+    // Yanıtın altındaki tabloda olumlu yanıt verenler ve atanan temsilciler adlarıyla durur.
+    const positive = leads.filter((l) => l.reply && ['interested', 'info'].includes(l.reply.category));
+    assert.equal(positive.length, 4);
+    for (const l of positive) {
+      assert.ok(html.includes(`onclick="app.openLeadModal(${l.id});return false">${l.contact_name} ${l.contact_surname}</a>`), l.company_name);
+      assert.ok(html.includes(`<span class="assistant-ref" data-no-i18n>${l.assigned_rep}</span>`), l.assigned_rep);
+    }
+    assert.equal(/\[\[[lcr]\d+\]\]/.test(html), false, 'çözülmemiş kod kalmaz');
+    assert.match(html, /<h4>Yanıtlar <span class="badge badge-pending">Simülasyon<\/span><\/h4>/);
+    ui.app.assistantStarter(1);
+    assert.equal(thread().split('assistant-user').length - 1, 2, 'aynı soru ikinci kez eklenmez');
+
+    // Yazılan soru modele de sunucuya da gitmez.
+    ui.element('assistant-input').value = 'Kampanya ne durumda?';
+    await ui.app.assistantAsk();
+    await ui.app.assistantAsk('Kampanya ne durumda?');
+    await ui.app.assistantConfirm('p1');
+    await ui.app.assistantDismiss('p1');
+    await settle();
+    assert.deepEqual(ui.toasts[ui.toasts.length - 1], { msg: 'Demo modunda soru yazılamaz; yukarıdaki hazır sorulardan birini seçin', type: 'info' });
+    assert.ok(!ui.toasts.some((t) => t.type === 'error'), JSON.stringify(ui.toasts));
+    assert.equal(await serverChat(), before);
+    ui.app.assistantNew();
+    assert.equal(thread().includes('assistant-user'), false);
   });
 
   it('Aday Havuzu kararı tarayıcıda işlenir ve ölçütler güncellenir; sunucudaki karar sayısı değişmez', async () => {

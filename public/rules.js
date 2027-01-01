@@ -163,6 +163,42 @@ function sendPool(leads) {
   return { mode, real, pool, isReply, isPositive, isNegative };
 }
 
+// Gönderim metrikleri. Gmail'den gerçek gönderim varsa yalnızca gerçek gönderimler ve gerçek yanıtlar sayılır
+// (simülasyon karışmaz); açılma ölçülmez (takip pikseli yok). Gerçek gönderim yoksa simülasyon değerleri döner.
+const pct = (a, b) => (b > 0 ? Math.round(a / b * 1000) / 10 : null);
+function sendMetrics(leads) {
+  const { mode, real, pool, isReply, isPositive } = sendPool(leads);
+  const bounced = pool.filter(l => l.status === 'bounced').length;
+  const replies = pool.filter(isReply);
+  const positive = replies.filter(isPositive).length;
+  const delivered = pool.length - bounced;
+  return {
+    mode, test: real.some(l => l.send_mode === 'gmail_test'), sent: pool.length, bounced, delivered,
+    replied: replies.length, positive,
+    deliveryRate: pct(delivered, pool.length), replyRate: pct(replies.length, delivered), positiveRate: pct(positive, delivered),
+    openRate: mode === 'sim' ? pct(pool.filter(l => ['opened', 'replied'].includes(l.status)).length, delivered) : null
+  };
+}
+
+// Kampanya hunisi: her aşamanın oranı bir önceki aşamaya göredir. Gönderimden sonraki aşamalar sendMetrics ile
+// aynı havuzdan sayılır. Devir aşaması yalnızca devredilmiş lead varsa eklenir (simülasyonda devir olmaz).
+function funnel(leads) {
+  const m = sendMetrics(leads);
+  const { pool, isPositive } = sendPool(leads);
+  const handoffs = pool.filter(l => isPositive(l) && l.handoff).length;
+  const list = [
+    ['leads', 'Lead', leads.length],
+    ['mail', 'Mail hazır', leads.filter(l => l.ai_email_content).length],
+    ['approved', 'Onaylandı', leads.filter(l => l.human_approved).length],
+    ['sent', 'Gönderildi', m.sent],
+    ['delivered', 'Ulaştı', m.delivered],
+    ['replied', 'Yanıt', m.replied],
+    ['positive', 'Olumlu yanıt', m.positive],
+    ...(handoffs ? [['handoff', 'Devredildi', handoffs]] : [])
+  ];
+  return { mode: m.mode, stages: list.map(([key, label, count], i) => ({ key, label, count, rate: i ? pct(count, list[i - 1][2]) : null })) };
+}
+
 // ── Yanıtlardan öğrenme ──
 // Gönderim sonuçlarını firma düzeyinde gruplar (sektör, unvan, çalışan sayısı aralığı, kanca) ve her grubun ICP'de olup
 // olmadığını işaretler. Çıktıda kişi adı, e-posta, firma adı ya da yanıt metni yoktur: bu tablo modele gidebilir.
@@ -395,7 +431,13 @@ function applyCall(lead, input) {
     note: [entry.note, cb ? `tekrar aranacak: ${cb.split('-').reverse().join('.')}` : ''].filter(Boolean).join(' · ') };
 }
 
-return { fold, SECTOR_SYN, REPLY_RULES, REPLY_META, classifyReply, repsFromText, ANADOLU_AREAS, AVRUPA_AREAS, assignRepFor, applyReply,
-  sendPool, LEARN_MIN_SAMPLE, replyOutcomes, checkIcpSuggestion, icpSuggestions, applyIcpSuggestions,
+// CSV hücresi: = + - @ (ve sekme, satır başı) ile başlayan değeri Excel formül sayar; başına ' konarak metin yapılır.
+function csvCell(v) {
+  const t = String(v ?? '');
+  return `"${(/^[=+\-@\t\r]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`;
+}
+
+return { csvCell, fold, SECTOR_SYN, REPLY_RULES, REPLY_META, classifyReply, repsFromText, ANADOLU_AREAS, AVRUPA_AREAS, assignRepFor, applyReply,
+  sendPool, sendMetrics, funnel, LEARN_MIN_SAMPLE, replyOutcomes, checkIcpSuggestion, icpSuggestions, applyIcpSuggestions,
   DIGEST_STALE_DAYS, quarterOf, parseWhen, weeklyDigest, CALL_OUTCOMES, CALL_WAIT_DAYS, sequenceDone, callList, applyCall, validDay };
 });

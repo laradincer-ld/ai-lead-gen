@@ -79,6 +79,36 @@
         "server.js"
       ],
       "port": 3300
+    },
+    {
+      "name": "ai-lead-gen-assistant-fake",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "PORT=3400",
+        "DB_FILE=data/assistant-fake.db",
+        "ANTHROPIC_API_KEY=yalnizca-sahte-servis",
+        "HUBSPOT_ACCESS_TOKEN=yalnizca-sahte-servis",
+        "APOLLO_API_KEY=",
+        "LUSHA_API_KEY=",
+        "HUNTER_API_KEY=",
+        "GOOGLE_CLIENT_ID=",
+        "GOOGLE_CLIENT_SECRET=",
+        "GMAIL_USER=",
+        "GMAIL_APP_PASSWORD=",
+        "DATABASE_URL=",
+        "PGHOST=",
+        "MAIL_REDIRECT_TO=",
+        "CRON_SECRET=",
+        "LLM_PROVIDER=anthropic",
+        "ANTHROPIC_MODEL=",
+        "APP_BASE_URL=http://localhost:3400",
+        "SESSION_SECRET=yalnizca-yerel-deneme-icin-gizli-deger-0000",
+        "node",
+        "-r",
+        "./test/helpers/fake-world.js",
+        "server.js"
+      ],
+      "port": 3400
     }
   ]
 }

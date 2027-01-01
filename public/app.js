@@ -606,6 +606,8 @@ const TOUR_STEPS = [
     text: 'Hedef sektör, unvan, bölge ve çözülen sorun burada tanımlanır. Lead skoru ve mailin içeriği bu tanıma göre şekillenir.' },
   { page: 'agent', target: '#page-agent .card', title: 'Kampanya ajanı',
     text: 'Hedefi bir cümleyle yazarsınız; ajan firmaları araştırır, kişileri arar ve gerekçeli bir liste önerir. Mail gönderemez ve kayıt yapamaz: listeyi siz içe aktarırsınız.' },
+  { page: 'assistant', target: '#page-assistant .card', title: 'Asistan',
+    text: 'Kampanya hakkında soru sorabilirsiniz: asistan uygulamanın kendi verisini okur, mail gönderemez ve kayıt değiştiremez. Hazır sorulardan birine tıklayın; demoda yanıtlar kayıtlı bir canlandırmadır.' },
   { page: 'pipeline', target: '#page-pipeline .card', title: 'Lead pipeline',
     text: 'Her lead ICP\'ye göre skorlanır ve mevcut müşterilerle çakışma kontrolünden geçer. Kanca yalnızca gerçek bir bilgiden üretilir; bilgi yoksa uydurulmaz.' },
   { page: 'emails', target: '#page-emails .card', title: 'İnsan onayı',
@@ -744,7 +746,7 @@ const app = {
     document.getElementById(`page-${page}`).classList.add('active');
     document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
     document.querySelector(`.nav-item[data-page="${page}"]`).classList.add('active');
-    const titles = { company:'Şirket Profili', dashboard:'Dashboard', icp:'ICP Tanımı', pipeline:'Lead Pipeline', emails:'E-posta Kampanyası', responses:'Yanıt Yönetimi', campaigns:'Kampanyalar', reports:'Raporlar', history:'Firma Geçmişi', prospects:'Aday Havuzu', agent:'Kampanya Ajanı' };
+    const titles = { company:'Şirket Profili', dashboard:'Dashboard', icp:'ICP Tanımı', pipeline:'Lead Pipeline', emails:'E-posta Kampanyası', responses:'Yanıt Yönetimi', campaigns:'Kampanyalar', reports:'Raporlar', history:'Firma Geçmişi', prospects:'Aday Havuzu', agent:'Kampanya Ajanı', assistant:'Asistan' };
     document.getElementById('page-title').textContent = titles[page] || page;
     this.refreshAll();
     // Maildeki bağlantıyla çıkışlar sunucuda kaydedilir; Yanıt Yönetimi açılırken liste tazelenir.
@@ -767,6 +769,7 @@ const app = {
     if (this.currentPage === 'history') this.loadHistoryPage();
     if (this.currentPage === 'prospects') this.loadProspectsPage();
     if (this.currentPage === 'agent') this.loadAgentPage();
+    if (this.currentPage === 'assistant') this.loadAssistantPage();
   },
 
   getFilteredLeads(statusFilter) {
@@ -4136,26 +4139,332 @@ ${me}`.trim());
     }).join('') + (rows.length > shown.length ? `<tr><td colspan="8" style="color:var(--text-secondary)">${rows.length - shown.length} aday daha var; süzgeçle daraltın ya da CSV indirin.</td></tr>` : '');
   },
 
+  // ── Asistan ── (sunucu: assistant.js)
+  // Dar kapsamlı sohbet: uygulamanın verisini okur, yazamaz. Model yalnızca kod görür (l1, c2…); adlar burada,
+  // sunucunun yalnızca tarayıcıya verdiği karşılıklarla (`refs`) yerine konur. Tek değişiklik yolu fırsat önerisidir:
+  // kullanıcı karttaki düğmeye basarsa fırsatı mevcut CRM yolu (crmSync → /api/crm/sync) açar. Modelin yazdığı metin
+  // ve bütün adlar ekrana yalnızca esc() ile girer; modelin metninden bağlantı üretilmez.
+  ASSISTANT_STARTERS: ['Kampanya ne durumda, çeyrek hedefine göre neredeyiz?', 'Bugün kimi aramalıyım?', 'Olumlu yanıt verenler için CRM\'de fırsat önerir misin?'],
+  _assistantChat: null, _assistantChats: [], _assistantInfo: null, _assistantBusy: false, _assistantConfirming: false, _assistantShown: [],
+
+  async loadAssistantPage() {
+    if (!store.serverMode || this._assistantBusy) return this.renderAssistant();
+    try {
+      const res = await fetch(`/api/assistant/chats?profile=${encodeURIComponent(store.profileId)}`);
+      if (res.ok) {
+        const data = await res.json();
+        this._assistantChats = data.chats || [];
+        this._assistantInfo = { configured: data.configured, supported: data.supported, crm: data.crm, daily: data.daily };
+        const current = this._assistantChat && this._assistantChats.find(c => c.id === this._assistantChat.id);
+        if (current) this._assistantChat = current;
+      }
+    } catch { /* sayfa eldeki veriyle çizilir */ }
+    this.renderAssistant();
+  },
+
+  async _assistantCall(path, body) {
+    try {
+      const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { if (data.code !== 'ASSISTANT_BUSY' && data.code !== 'PROPOSAL_STATE') this.toast(data.error || 'Asistan isteği başarısız', 'error'); return null; }
+      return data.chat;
+    } catch { this.toast('Sunucuya ulaşılamadı', 'error'); return null; }
+  },
+
+  // Demoda yazılan soru modele gitmez: hazır soruların kayıtlı yanıtları gösterilir (bkz. scripts/build-demo-seed.js).
+  async assistantAsk(text) {
+    if (store.demo) return this.toast('Demo modunda soru yazılamaz; yukarıdaki hazır sorulardan birini seçin', 'info');
+    if (this._assistantBusy) return;
+    const input = document.getElementById('assistant-input');
+    const question = String(text == null ? input.value : text).trim();
+    if (!question) return this.toast('Bir soru yazın', 'error');
+    const max = 1000;   // sunucudaki sınırla aynı (assistant.js → limits().question_chars)
+    if (question.length > max) return this.toast(`Soru en fazla ${max} karakter olabilir`, 'error');
+    const chat = this._assistantChat;
+    const next = chat ? await this._assistantCall(`/api/assistant/chats/${chat.id}/message`, { text: question })
+      : await this._assistantCall('/api/assistant/chats', { profile_id: store.profileId, campaign_id: this.currentCampaign, text: question });
+    if (!next) return;
+    if (text == null) input.value = '';
+    this._assistantChat = next;
+    await this._assistantLoop();
+  },
+
+  // Hazır soru: demoda kayıtlı yanıtı açar, gerçek kurulumda soruyu arayüz diliyle sorar.
+  assistantStarter(i) {
+    if (!store.demo) return this.assistantAsk(typeof I18N !== 'undefined' ? I18N.tr(this.ASSISTANT_STARTERS[i]) : this.ASSISTANT_STARTERS[i]);
+    this._assistantShown = [...this._assistantShown.filter(x => x !== i), i];
+    this.renderAssistant();
+  },
+
+  async assistantResume() {
+    if (this._assistantChat && this._assistantChat.status === 'running') await this._assistantLoop();
+  },
+
+  async _assistantLoop() {
+    if (this._assistantBusy) return;
+    this._assistantBusy = true;
+    this.renderAssistant();
+    try {
+      for (let i = 0; i < 15 && this._assistantChat && this._assistantChat.status === 'running'; i++) {
+        const chat = await this._assistantCall(`/api/assistant/chats/${this._assistantChat.id}/step`);
+        if (!chat) break;
+        this._assistantChat = chat;
+        this.renderAssistant();
+      }
+    } finally { this._assistantBusy = false; }
+    await this.loadAssistantPage();
+  },
+
+  assistantNew() {
+    if (this._assistantBusy) return;
+    this._assistantChat = null;
+    this._assistantShown = [];
+    this.renderAssistant();
+  },
+
+  assistantOpen(id) {
+    const chat = this._assistantChats.find(c => c.id === id);
+    if (!chat || this._assistantBusy) return;
+    this._assistantChat = chat;
+    this.renderAssistant();
+  },
+
+  // Fırsatı açan tek yol: kullanıcı karttaki düğmeye basar. Önce öneri sunucuda üstlenilir (iki pencere aynı anda
+  // basarsa yalnızca biri devam eder), sonra fırsat mevcut CRM yolundan açılır ve sonucu kayda bakılarak bildirilir:
+  // lead kaydında fırsat kimliği yoksa "açıldı" denmez.
+  async assistantConfirm(pid) {
+    const chat = this._assistantChat;
+    if (!chat || this._assistantBusy || this._assistantConfirming) return;
+    if (store.demo) return this.toast('Demo modunda CRM\'e yazılmaz', 'info');
+    const proposal = chat.turns.flatMap(t => t.proposals || []).find(p => p.id === pid && p.status === 'pending');
+    if (!proposal) return;
+    const ref = (chat.refs || {})[proposal.person] || {};
+    const lead = store.getLeads().find(l => l.id === ref.lead_id);
+    // Öneri hazırlandıktan sonra kayıt değişmiş olabilir; sunucunun öneride uyguladığı denetimler burada yinelenir.
+    const problem = !lead ? 'kişi kayıtlarda bulunamadı' : !this._crmConfigured ? 'HubSpot bağlı değil' : !EMAIL_OK.test(lead.email || '') ? 'kişinin geçerli bir e-posta adresi yok'
+      : lead.crm && lead.crm.deal_id ? 'bu kişi için CRM\'de zaten bir fırsat var' : lead.do_not_contact || this.isSuppressed(lead.email) ? 'kişi ret listesinde'
+      : lead.status === 'bounced' ? 'bu adrese giden mail geri döndü' : '';
+    this._assistantConfirming = true;
+    try {
+      const claimed = await this._assistantCall(`/api/assistant/chats/${chat.id}/proposals/${encodeURIComponent(pid)}`, { outcome: 'confirming' });
+      if (!claimed) { this.toast('Bu öneri başka bir pencerede karara bağlanmış', 'info'); return await this.loadAssistantPage(); }
+      this._assistantChat = claimed;
+      let opened = false;
+      if (problem) this.toast(`Fırsat açılmadı: ${problem}`, 'error');
+      else {
+        await this.crmSync(lead.id, { deal: `${lead.company_name} — ${activeProfile().company.name || 'AI Lead Gen'}`, key: `assistant:${chat.id}:${pid}` });
+        const after = store.getLeads().find(l => l.id === lead.id);
+        opened = Boolean(after && after.crm && after.crm.deal_id);
+        if (opened) this.toast('HubSpot\'ta fırsat açıldı');
+      }
+      const done = await this._assistantCall(`/api/assistant/chats/${chat.id}/proposals/${encodeURIComponent(pid)}`, { outcome: opened ? 'opened' : 'failed' });
+      if (done) this._assistantChat = done;
+    } finally { this._assistantConfirming = false; this.renderAssistant(); }
+  },
+
+  async assistantDismiss(pid) {
+    const chat = this._assistantChat;
+    if (!chat || this._assistantBusy || this._assistantConfirming || store.demo) return;
+    const done = await this._assistantCall(`/api/assistant/chats/${chat.id}/proposals/${encodeURIComponent(pid)}`, { outcome: 'dismissed' });
+    if (done) this._assistantChat = done;
+    else await this.loadAssistantPage();
+    this.renderAssistant();
+  },
+
+  // Çizilecek sohbet. Demoda kayıtlı sohbetin yalnızca ziyaretçinin açtığı soruları gösterilir.
+  _assistantView() {
+    if (!store.demo) return this._assistantChat;
+    const recorded = this._assistantChats[0];
+    if (!recorded) return null;
+    return { ...recorded, turns: this._assistantShown.flatMap(i => recorded.turns.slice(i * 2, i * 2 + 2)) };
+  },
+
+  // Kodun ekrandaki karşılığı. Adlar dış veridir: yalnızca esc() ile girer.
+  _asstRef(chat, code) {
+    const ref = (chat.refs || {})[code];
+    if (!ref) return `<span class="assistant-ref-missing" data-no-i18n>${esc(code)}</span>`;
+    if (code[0] !== 'l') return `<span class="assistant-ref" data-no-i18n>${esc(ref.name || ref.email || ref.word || code)}</span>`;
+    if (ref.missing) return '<span class="assistant-ref-missing">silinmiş kayıt</span>';
+    const text = esc(ref.name || ref.company || code);
+    return store.getLeads().some(l => l.id === ref.lead_id)
+      ? `<a href="#" class="assistant-ref" data-no-i18n title="${esc(ref.company)}" onclick="app.openLeadModal(${Number(ref.lead_id)});return false">${text}</a>`
+      : `<span class="assistant-ref" data-no-i18n title="${esc(ref.company)}">${text}</span>`;
+  },
+
+  // Modelin yazdığı metin: önce HTML için etkisizleştirilir, sonra tek geçişte kodlar adla değiştirilir (yerine konan
+  // metin yeniden taranmaz). Bilinmeyen kod olduğu gibi kalır.
+  _asstText(chat, text) {
+    const html = esc(text).replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
+    return html.replace(/\[\[\s*([A-Za-z]\d{1,5})\s*\]\]|(?<![\p{L}\p{N}\[])([lcdbrt]\d{1,5})(?![\p{L}\p{N}\]])/gu, (m, bracketed, bare) => {
+      if (bracketed) return this._asstRef(chat, bracketed.toLowerCase());
+      return (chat.refs || {})[bare] ? this._asstRef(chat, bare) : m;
+    });
+  },
+
+  _asstTable(head, rows) {
+    return `<div class="table-container"><table><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c == null || c === '' ? '—' : c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  },
+  _asstDay(d) { const n = Date.parse(`${d}T12:00:00Z`); return d && Number.isFinite(n) ? esc(new Date(n).toLocaleDateString(LOCALE)) : ''; },
+  _asstPct(v) { return v == null ? '—' : `%${Number(v).toLocaleString(LOCALE)}`; },
+  _asstNum(v) { return v == null ? '—' : esc(Number(v).toLocaleString(LOCALE)); },
+  // Etiket ve değer ayrı düğümlerde durur: çeviri katmanı her metin düğümünü sözlükte ayrı arar.
+  _asstFacts(list) { return `<div class="assistant-facts">${list.filter(Boolean).map(([k, v]) => `<span><span>${k}</span>: <b>${v}</b></span>`).join('')}</div>`; },
+
+  // Asistanın okuduğu veri: araç sonucu, modelin gördüğü hâliyle (kodlu), burada adlarla tabloya dökülür. Sayılar
+  // sunucunun hesapladığı sayılardır; modelin metnine güvenmeden buradan doğrulanır.
+  _asstEvidence(chat, e) {
+    const r = e.result || {};
+    const ref = code => (code ? this._asstRef(chat, code) : '');
+    const yes = v => (v ? 'Evet' : 'Hayır');
+    const data = v => (v ? `<span data-no-i18n>${esc(v)}</span>` : '');   // kullanıcı verisi: çevrilmez
+    const cls = k => (k && REPLY_META[k] ? REPLY_META[k].label : data(k));
+    const call = k => (k && Rules.CALL_OUTCOMES[k] ? Rules.CALL_OUTCOMES[k].label : data(k));
+    const more = r.truncated ? `<div class="note" style="margin:6px 0 0">İlk ${Number(r.shown)} satır gösteriliyor (toplam ${Number(r.total)}).</div>` : '';
+    const titles = { campaign_overview: 'Kampanya durumu ve huni', list_replies: 'Yanıtlar', scheduled_followups: 'Zamanlanmış takipler', call_list: 'Arama listesi',
+      weekly_digest: 'Haftalık özet ve çeyrek hedefi', crm_deals: 'CRM fırsatları', find_leads: 'Leadler', sending_status: 'Gönderim kutuları' };
+    let body = '';
+    if (e.tool === 'campaign_overview') {
+      body = this._asstTable(['Aşama', 'Sayı', 'Bir öncekine oran'], (r.funnel || []).map(s => [esc(s.label), this._asstNum(s.count), s.rate_pct == null ? '' : this._asstPct(s.rate_pct)]))
+        + this._asstFacts([['Ulaşma oranı', this._asstPct(r.delivery_rate_pct)], ['Yanıt oranı', this._asstPct(r.reply_rate_pct)], ['Olumlu yanıt oranı', this._asstPct(r.positive_rate_pct)],
+          ['Onay bekleyen mail', this._asstNum(r.waiting_approval)], ['Devredilen', this._asstNum(r.handed_off)], ['Geri dönen', this._asstNum(r.bounced)]])
+        + (Object.keys(r.replies_by_class || {}).length ? this._asstFacts(Object.entries(r.replies_by_class).map(([k, n]) => [cls(k), this._asstNum(n)])) : '');
+    } else if (e.tool === 'list_replies') {
+      body = (r.rows || []).length ? this._asstTable(['Kişi', 'Firma', 'Sınıf', 'Tarih', 'Temsilci', 'Devredildi', 'CRM fırsatı'],
+        r.rows.map(x => [ref(x.person), ref(x.company), cls(x.category), this._asstDay(x.received), ref(x.assigned_rep), yes(x.handed_off), yes(x.has_deal)])) + more
+        : '<div class="note">Bu süzgeçte yanıt yok.</div>';
+    } else if (e.tool === 'scheduled_followups') {
+      const st = { scheduled: 'Bekliyor', sent: 'Gitti', cancelled: 'İptal edildi', failed: 'Gönderilemedi' };
+      const why = { reply: 'yanıt geldi', bounce: 'mail ulaşmadı', opt_out: 'listeden çıktı', handoff: 'temsilciye devredildi' };
+      body = this._asstFacts([...Object.entries(r.by_status || {}).map(([k, n]) => [st[k] || data(k), this._asstNum(n)]), r.next_due ? ['Sıradaki gönderim', this._asstDay(r.next_due)] : null])
+        + ((r.rows || []).length ? this._asstTable(['Kişi', 'Firma', 'Adım', 'Gönderim günü', 'Durum', 'Gerekçe'],
+          r.rows.map(x => [ref(x.person), ref(x.company), this._asstNum(x.step), this._asstDay(x.due), st[x.status] || data(x.status), x.reason ? (why[x.reason] || data(x.reason)) : ''])) + more
+          : `<div class="note">${r.total ? 'Bu süzgeçte takip yok.' : 'Zamanlanmış takip yok. Simülasyonla gönderimde takip zamanlanmaz.'}</div>`);
+    } else if (e.tool === 'call_list') {
+      body = this._asstFacts([['Aranacak', this._asstNum(r.to_call)], ['Günü gelen geri arama', this._asstNum(r.callbacks_due)], ['Sonuçlanan', this._asstNum(r.concluded)]])
+        + ((r.rows || []).length ? this._asstTable(['Kişi', 'Firma', 'Unvan', 'Telefon', 'Arama sayısı', 'Son sonuç', 'Geri arama'],
+          r.rows.map(x => [ref(x.person), ref(x.company), data(x.title), x.has_phone ? 'Kayıtlı' : 'Yok', this._asstNum(x.calls), call(x.last_outcome), x.callback_on ? this._asstDay(x.callback_on) : ''])) + more : '')
+        + ((r.concluded_rows || []).length ? this._asstTable(['Kişi', 'Firma', 'Sonuç', 'Tarih'], r.concluded_rows.map(x => [ref(x.person), ref(x.company), call(x.outcome), this._asstDay(x.on)])) : '');
+    } else if (e.tool === 'weekly_digest') {
+      const q = r.quarter || {}, w = r.last_7_days || {}, g = r.goal;
+      const status = { reached: 'Hedefe ulaşıldı', on_track: 'Hedef tutuyor', behind: 'Hedefin gerisinde', early: 'Tahmin için erken', unknown: 'Sayılamıyor' };
+      body = this._asstTable(['Dönem', 'Gönderim', 'Yanıt', 'Olumlu yanıt'], [['Son 7 gün', this._asstNum(w.sent), this._asstNum(w.replied), this._asstNum(w.positive)],
+        [`${Number(q.year)} yılı ${Number(q.number)}. çeyrek`, this._asstNum(q.sent), this._asstNum(q.replied), this._asstNum(q.positive)]])
+        + (g ? this._asstFacts([['Hedef', this._asstNum(g.target)], [g.metric === 'meeting' ? 'Toplantı' : 'Olumlu yanıt', this._asstNum(g.actual)], ['Hedefe oran', this._asstPct(g.pct)],
+          ['Çeyrek sonu tahmini', this._asstNum(g.projected_at_quarter_end)], ['Durum', status[g.status] || data(g.status)]]) : '<div class="note">Çeyrek hedefi tanımlı değil.</div>')
+        + ((r.recommendations || []).length ? `<ul style="margin:6px 0 0 18px">${r.recommendations.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '')
+        + '<div class="note" style="margin:6px 0 0">Haftalık özet seçili kampanyayı değil bütün kampanyaları kapsar.</div>';
+    } else if (e.tool === 'crm_deals') {
+      body = r.status !== 'ok' ? `<div class="note">${r.status === 'not_configured' ? 'CRM (HubSpot) bağlı değil.' : 'CRM okunamadı.'}</div>`
+        : this._asstFacts([['Açık fırsat', this._asstNum(r.open.count)], ['Açık fırsat tutarı', this._asstNum(r.open.amount)], ['Son 7 günde kazanılan', this._asstNum(r.won_last_7_days.count)],
+          ['Son 7 günde kaybedilen', this._asstNum(r.lost_last_7_days.count)], ['Bu çeyrekte toplantı', this._asstNum(r.meetings_this_quarter)]])
+          + ((r.stages || []).length ? this._asstTable(['Aşama', 'Fırsat sayısı', 'Tutar'], r.stages.map(x => [data(x.stage), this._asstNum(x.count), this._asstNum(x.amount)])) : '')
+          + ((r.stale.top || []).length ? this._asstTable(['Hareketsiz fırsat', 'Aşama', 'Hareketsiz gün'], r.stale.top.map(x => [ref(x.deal), data(x.stage), this._asstNum(x.idle_days)])) : '');
+    } else if (e.tool === 'find_leads') {
+      body = (r.rows || []).length ? this._asstTable(['Kişi', 'Firma', 'Sektör', 'Durum', 'Yanıt', 'CRM fırsatı', 'Ret listesi'],
+        r.rows.map(x => [ref(x.person), ref(x.company), data(x.sector), this.statusLabel(x.status) + (x.send === 'simulation' ? ' <span>(simülasyon)</span>' : ''), cls(x.reply_class), yes(x.has_deal), yes(x.on_optout_list)])) + more
+        : '<div class="note">Eşleşen lead yok.</div>';
+    } else if (e.tool === 'sending_status') {
+      body = (r.mailboxes || []).length ? this._asstTable(['Kutu', 'Günlük limit', 'Son 24 saat', 'Bugün kalan', 'Isınma günü', 'Ulaşmayan oranı', 'Durum'],
+        r.mailboxes.map(x => [ref(x.mailbox), this._asstNum(x.daily_limit), this._asstNum(x.used_last_24h), this._asstNum(x.remaining_today), x.warmup_day == null ? '' : this._asstNum(x.warmup_day),
+          x.bounce.sent ? this._asstPct(x.bounce.rate_pct) : '', x.paused_by_bounce_rate ? 'Durduruldu' : 'Etkin']))
+          + (r.remaining_today_total == null ? '' : `<div class="note" style="margin:6px 0 0">Durdurulmamış kutularda bugün kalan toplam: ${Number(r.remaining_today_total)}</div>`)
+        : '<div class="note">Bağlı gönderim kutusu yok; gönderimler simülasyondur.</div>';
+    } else body = `<pre data-no-i18n style="white-space:pre-wrap;font-size:12px">${esc(JSON.stringify(r, null, 1).slice(0, 2000))}</pre>`;
+    return `<h4>${titles[e.tool] || data(e.tool)}${r.simulated ? ' <span class="badge badge-pending">Simülasyon</span>' : ''}</h4>${body}`;
+  },
+
+  // Fırsat önerisi kartı: modelin gerekçesi ile kayıtlardan kodun çıkardığı bilgiler ayrı durur.
+  _asstProposal(chat, p, live) {
+    const badge = { pending: ['Onay bekliyor', 'badge-pending'], confirming: ['Onaylandı, sonucu bildirilmedi', 'badge-pending'], opened: ['Fırsat açıldı', 'badge-clean'],
+      dismissed: ['Vazgeçildi', 'badge-conflict'], failed: ['Açılamadı', 'badge-conflict'] }[p.status] || ['—', 'badge-pending'];
+    const ref = (chat.refs || {})[p.person] || {};
+    const f = p.facts || {};
+    const data = v => `<span data-no-i18n>${esc(v)}</span>`;
+    const on = d => (d ? ` <span>(${this._asstDay(d)})</span>` : '');
+    const facts = [f.reply ? ['Yanıt', `${REPLY_META[f.reply.category] ? REPLY_META[f.reply.category].label : data(f.reply.category)}${on(f.reply.on)}`] : null,
+      f.call ? ['Son arama', `${Rules.CALL_OUTCOMES[f.call.outcome] ? Rules.CALL_OUTCOMES[f.call.outcome].label : data(f.call.outcome)}${on(f.call.on)}`] : null,
+      ['Durum', this.statusLabel(f.status)], f.handed_off ? ['Temsilciye devredildi', 'Evet'] : null];
+    const canAct = live && p.status === 'pending' && !store.demo;
+    return `<div class="assistant-proposal">
+      <div><strong>Öneri: CRM'de fırsat aç</strong> <span class="badge ${badge[1]}">${badge[0]}</span></div>
+      <div>${this._asstRef(chat, p.person)}${p.company ? ` · ${this._asstRef(chat, p.company)}` : ''}</div>
+      <div>Fırsat adı: <span data-no-i18n>${esc(`${ref.company || ''} — ${activeProfile().company.name || 'AI Lead Gen'}`)}</span></div>
+      <div>Asistanın gerekçesi: <span data-no-i18n>${this._asstText(chat, p.reason)}</span></div>
+      ${this._asstFacts(facts)}
+      ${canAct ? `<div style="margin-top:8px;display:flex;gap:8px"><button class="btn btn-sm btn-primary" ${this._assistantBusy || this._assistantConfirming ? 'disabled' : ''} onclick="app.assistantConfirm(${jsArg(p.id)})">CRM'de fırsat aç</button>
+        <button class="btn btn-sm btn-outline" ${this._assistantBusy || this._assistantConfirming ? 'disabled' : ''} onclick="app.assistantDismiss(${jsArg(p.id)})">Vazgeç</button></div>
+        <div class="note" style="margin:8px 0 0">Onaylarsanız uygulama HubSpot'ta firmayı ve kişiyi (yoksa) oluşturur ve bu adla bir fırsat açar. Onaylamadan CRM'e hiçbir şey yazılmaz.</div>` : ''}
+      ${p.status === 'confirming' ? '<div class="note" style="margin:8px 0 0">Onay verildi ama sonuç kaydedilemedi. Fırsatın açılıp açılmadığını kişinin kaydından ya da HubSpot\'tan kontrol edin; ikinci bir fırsat açılmasın diye düğme kapatıldı.</div>' : ''}
+    </div>`;
+  },
+
+  renderAssistant() {
+    const thread = document.getElementById('assistant-thread');
+    if (!thread) return;
+    const info = this._assistantInfo, chat = this._assistantView(), live = this._assistantChat;
+    const note = document.getElementById('assistant-note');
+    const warn = store.demo ? 'Demo modunda asistana soru yazılamaz (model çağrısı yapılmaz). Hazır soruların yanıtları bir canlandırmadır: asistanın araçları örnek veride gerçekten çalıştı ve tablolar o sonuçlardır; yanıt metinlerini ise model değil, bu demo için biz yazdık. Örnek verideki gönderimler ve yanıtlar simülasyondur.'
+      : !store.serverMode ? 'Asistan için sunucu bağlantısı gerekir.'
+      : info && !info.configured ? 'Asistan için Claude yapılandırılmalı (ANTHROPIC_API_KEY).'
+      : info && !info.supported ? 'Asistan Gemini sağlayıcısında henüz desteklenmiyor.' : '';
+    note.textContent = warn;
+    note.classList.toggle('hidden', !warn);
+    const usable = store.serverMode && !store.demo && Boolean(info && info.configured && info.supported);
+    const running = Boolean(live && live.status === 'running');
+    document.getElementById('assistant-input').disabled = !usable || this._assistantBusy || running;
+    document.getElementById('assistant-send').disabled = !usable || this._assistantBusy || running;
+    document.getElementById('assistant-new').disabled = this._assistantBusy;
+    document.getElementById('assistant-resume').classList.toggle('hidden', !(running && !this._assistantBusy));
+    document.getElementById('assistant-starters').innerHTML = (usable || store.demo) ? this.ASSISTANT_STARTERS.map((q, i) =>
+      `<button class="btn btn-sm btn-outline" ${this._assistantBusy || running ? 'disabled' : ''} onclick="app.assistantStarter(${i})">${esc(q)}</button>`).join('') : '';
+    const campaign = chat && chat.campaign_id != null ? store.getCampaigns().find(c => c.id === chat.campaign_id) : null;
+    document.getElementById('assistant-scope').innerHTML = !chat ? ''
+      : `<span>Kapsam:</span> ${chat.campaign_id == null ? '<span>bütün kampanyalar</span>' : campaign ? `<span data-no-i18n>${esc(campaign.name)}</span>` : '<span>silinmiş bir kampanya</span>'}`
+        + (!store.demo && chat.campaign_id !== (this.currentCampaign || null) ? ' · <span>Seçili kampanya farklı; onun için yeni bir sohbet başlatın.</span>' : '');
+    const usage = document.getElementById('assistant-usage');
+    usage.textContent = live && !store.demo ? [`Bu sohbette ${live.used.questions}/${live.limits.questions} soru`,
+      `Harcanan token: ${(live.used.tokens.input + live.used.tokens.output).toLocaleString(LOCALE)}/${live.limits.tokens.toLocaleString(LOCALE)}`,
+      info && info.daily ? `Bugün ${info.daily.used}/${info.daily.limit} model turu` : ''].filter(Boolean).join(' · ') : '';
+
+    // Uygulamanın reddettiği öneriler: gerekçe sunucudaki denetimin kodudur (assistant.js → propose_deal).
+    const why = { unknown: 'asistan bilinmeyen bir kişi kodu kullandı', limit: 'bir soruda en fazla üç fırsat önerilebilir', duplicate: 'bu kişi için onay bekleyen bir öneri zaten var',
+      has_deal: 'bu kişi için CRM\'de zaten bir fırsat var', no_email: 'kişinin geçerli bir e-posta adresi yok', opt_out: 'kişi ret listesinde', bounced: 'bu adrese giden mail geri döndü',
+      simulated: 'yalnızca simülasyon gönderimi var; gerçek olmayan veriyle CRM\'de fırsat açılmaz', crm_off: 'HubSpot bağlı değil', not_run: 'araç çalıştırılmadı' };
+    const kinds = { person: 'kişi kodu', rep: 'temsilci kodu', company: 'firma kodu', term: 'gizli sözcük', ambiguous: 'birden çok kişiyle eşleşti', unknown_person: 'kişi adı', email: 'e-posta', phone: 'telefon' };
+    const turns = chat ? chat.turns : [];
+    const lastAnswer = turns.map(t => t.role).lastIndexOf('assistant');
+    thread.innerHTML = turns.map((t, i) => {
+      if (t.role === 'user') {
+        return `<div class="assistant-turn assistant-user"><div class="assistant-who">Siz</div><div data-no-i18n>${esc(t.text).replace(/\n/g, '<br>')}</div>
+          ${(t.masked || []).length ? `<div class="assistant-masked"><span>Modele gitmeyenler:</span> ${t.masked.map(m => `<span data-no-i18n>${esc(m.text)}</span> (<span>${kinds[m.kind] || 'gizlendi'}</span>)`).join(' · ')}</div>` : ''}</div>`;
+      }
+      const evidence = t.evidence || [];
+      return `<div class="assistant-turn"><div class="assistant-who">Asistan${store.demo ? ' <span class="badge badge-pending">Canlandırma</span>' : ''}${t.sim ? ' <span class="badge badge-pending">Simülasyon verisi: gerçek gönderim sonucu değildir</span>' : ''}</div>
+        ${t.error ? `<div class="notice-warn" style="margin:0 0 8px">${esc(t.error)}</div>` : ''}
+        ${t.text ? `<div data-no-i18n>${this._asstText(chat, t.text)}</div>` : ''}
+        ${(t.proposals || []).map(p => this._asstProposal(chat, p, Boolean(live && live.id === chat.id))).join('')}
+        ${(t.rejected || []).map(r => `<div class="assistant-masked"><span>Asistan bir fırsat önermek istedi, uygulama reddetti:</span> ${r.person ? `${this._asstRef(chat, r.person)} — ` : ''}<span>${why[r.why] || why.not_run}</span></div>`).join('')}
+        ${evidence.length ? `<details class="assistant-evidence" ${i === lastAnswer ? 'open' : ''}><summary>Asistanın okuduğu veri (soru anındaki durum)</summary>${evidence.map(e => this._asstEvidence(chat, e)).join('')}</details>` : ''}
+      </div>`;
+    }).join('')
+      + (running ? `<div class="assistant-turn"><div class="assistant-who">Asistan</div><div class="note" style="margin:0"><span>${this._assistantBusy ? 'Veriyi okuyor…' : 'Yanıt yarıda kaldı. "Yanıtı tamamla" ile sürdürebilirsiniz.'}</span>${live.pending && live.pending.tools.length ? ` <span>(${live.pending.tools.length} araç çağrıldı)</span>` : ''}</div></div>` : '')
+      + (!turns.length && (usable || store.demo) ? '<div class="note" style="margin:0 0 6px">Hazır sorulardan birini seçin ya da kendi sorunuzu yazın.</div>' : '');
+
+    const history = store.demo ? [] : this._assistantChats.filter(c => c.turns.length && (!live || c.id !== live.id));
+    document.getElementById('assistant-history-card').classList.toggle('hidden', !history.length);
+    document.getElementById('assistant-history').innerHTML = history.map(c => `<div style="display:flex;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border)">
+      <span style="flex:1" data-no-i18n>${esc(c.title || '—')}</span><span style="font-size:13px;color:var(--text-secondary)">${esc(new Date(c.created_at).toLocaleString(LOCALE))}</span>
+      <button class="btn btn-sm btn-outline" onclick="app.assistantOpen(${Number(c.id)})">Aç</button></div>`).join('');
+  },
+
   // ── Dashboard ──
   // Gönderim metrikleri. Gmail'den gerçek gönderim varsa yalnızca gerçek gönderimler ve gerçek yanıtlar sayılır
   // (simülasyon karışmaz); açılma ölçülmez (takip pikseli yok). Gerçek gönderim yoksa simülasyon değerleri döner.
   // Metriklerin sayıldığı gönderim havuzu; kural sunucuyla ortaktır (rules.js → sendPool).
   _sendPool(leads) { return Rules.sendPool(leads); },
 
-  sendMetrics(leads) {
-    const { mode, real, pool, isReply, isPositive } = this._sendPool(leads);
-    const bounced = pool.filter(l => l.status === 'bounced').length;
-    const replies = pool.filter(isReply);
-    const positive = replies.filter(isPositive).length;
-    const delivered = pool.length - bounced;
-    const pct = (a, b) => (b > 0 ? Math.round(a / b * 1000) / 10 : null);
-    return {
-      mode, test: real.some(l => l.send_mode === 'gmail_test'), sent: pool.length, bounced, delivered,
-      replied: replies.length, positive,
-      deliveryRate: pct(delivered, pool.length), replyRate: pct(replies.length, delivered), positiveRate: pct(positive, delivered),
-      openRate: mode === 'sim' ? pct(pool.filter(l => ['opened', 'replied'].includes(l.status)).length, delivered) : null
-    };
-  },
+  // Sayma kuralı sunucuyla ortaktır (rules.js → sendMetrics): asistan da aynı işlevi kullanır.
+  sendMetrics(leads) { return Rules.sendMetrics(leads); },
 
   // ── Yanıtlardan öğrenme (ICP önerisi) ──
   // Öneri sunucuda hesaplanır (gerçek gönderim varsa Claude'un yorumuyla); sunucu yoksa ya da demodaysa aynı kurallar
@@ -4368,23 +4677,7 @@ ${me}`.trim());
 
   // Kampanya hunisi: her aşamanın oranı bir önceki aşamaya göredir. Gönderimden sonraki aşamalar sendMetrics ile
   // aynı havuzdan sayılır. Devir aşaması yalnızca devredilmiş lead varsa eklenir (simülasyonda devir olmaz).
-  funnel(leads) {
-    const m = this.sendMetrics(leads);
-    const { pool, isPositive } = this._sendPool(leads);
-    const handoffs = pool.filter(l => isPositive(l) && l.handoff).length;
-    const list = [
-      ['leads', 'Lead', leads.length],
-      ['mail', 'Mail hazır', leads.filter(l => l.ai_email_content).length],
-      ['approved', 'Onaylandı', leads.filter(l => l.human_approved).length],
-      ['sent', 'Gönderildi', m.sent],
-      ['delivered', 'Ulaştı', m.delivered],
-      ['replied', 'Yanıt', m.replied],
-      ['positive', 'Olumlu yanıt', m.positive],
-      ...(handoffs ? [['handoff', 'Devredildi', handoffs]] : [])
-    ];
-    const pct = (a, b) => (b > 0 ? Math.round(a / b * 1000) / 10 : null);
-    return { mode: m.mode, stages: list.map(([key, label, count], i) => ({ key, label, count, rate: i ? pct(count, list[i - 1][2]) : null })) };
-  },
+  funnel(leads) { return Rules.funnel(leads); },
 
   // "Ne işe yarıyor": ulaşan maillerin yanıt oranı, seçilen boyuta göre. Az gönderimli satırın oranı yanıltıcıdır;
   // MIN_SAMPLE'ın altındaki satır `small` işaretlenir ve ekranda öyle gösterilir.
@@ -4687,8 +4980,8 @@ ${me}`.trim());
     }).join('');
   },
 
-  exportReport() {
-    if (this.leads.length === 0) return this.toast('Rapor verisi yok', 'error');
+  // Rapor CSV'sinin metni. Hücreler sunucudaki dışa aktarımla aynı işlevden geçer (formül koruması).
+  reportCsv() {
     const headers = ['Firma Adı','Domain','Sektör','Firma Büyüklüğü','Adres','Şehir','Kişi Adı','Kişi Soyadı','Unvan','E-posta','Telefon','E-posta Doğrulama','Kaynak','Gönderim Domain','Senaryo','Mail Konusu','Durum','Gönderim Zamanı','Etkileşim Zamanı','Temsilci'];
     const rows = this.leads.map(l => [
       l.company_name, l.company_domain, l.sector, l.employee_count ? `${l.employee_count} çalışan` : (l.shipment_potential || ""), l.address, l.city,
@@ -4696,7 +4989,11 @@ ${me}`.trim());
       l.source_channel, l.sending_domain, l.scenario_code, l.ai_email_subject,
       l.status, l.sent_at, l.interaction_at, l.assigned_rep
     ]);
-    const csv = [headers, ...rows].map(r => r.map(v => `"${(v || '').toString().replace(/"/g, '""')}"`).join(',')).join('\n');
+    return [headers, ...rows].map(r => r.map(v => Rules.csvCell(v || '')).join(',')).join('\n');
+  },
+  exportReport() {
+    if (this.leads.length === 0) return this.toast('Rapor verisi yok', 'error');
+    const csv = this.reportCsv();
     const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -4713,7 +5010,7 @@ ${me}`.trim());
 
   // ── Helpers ──
   statusLabel(s) {
-    return { candidate:'Aday', email_ready:'Mail Hazır', sent:'Gönderildi', opened:'Görüntülendi', replied:'Yanıt Alındı', bounced:'Bounced' }[s] || s;
+    return { candidate:'Aday', email_ready:'Mail Hazır', sent:'Gönderildi', opened:'Görüntülendi', replied:'Yanıt Alındı', bounced:'Bounced' }[s] || esc(s);
   },
   scenarioLabel(code, lead) {
     if (code === 'custom') return lead && lead.pain_text ? lead.pain_text : 'Acı noktası';

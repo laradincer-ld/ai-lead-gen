@@ -4,20 +4,23 @@ Uygulamanın özelliklerini ekran ekran anlatan Türkçe kılavuz. Projenin gene
 
 ## Hızlı Başlatma
 
-Uygulama artık gerçek Apollo.io lead verisi çekebiliyor. Bunun için bir Node.js sunucusu gerekiyor (sadece statik dosya sunucusu — `python3 -m http.server` — ile Apollo özelliği çalışmaz, çünkü Apollo API anahtarı sunucu tarafında saklanmalı).
+Node 22 gerekir. Anahtarlar sunucuda kaldığı için uygulama bir Node.js sunucusuyla çalışır (yalnızca statik dosya sunucusu yetmez).
 
 ```bash
-npm install
+npm ci
+cp .env.example .env
 npm start
 ```
 
-Tarayıcıda açın: **http://localhost:3000**
+Tarayıcıda açın: **http://localhost:3000**. Boş `.env` ile de çalışır: girişsiz, SQLite ile, örnek veriyle ve şablonla mail üreterek. Hiçbir şey kurmadan bakmak için README'deki herkese açık demo bağlantıları yeterlidir.
 
 ### Kendi GCP projende ve Gmail'inle çalıştırma
 
 Cloud Run + Cloud SQL (PostgreSQL) üzerinde, Google ile girişli ve Gmail API'den gerçek gönderim yapan kurulum için: [docs/gcp-kurulum.md](gcp-kurulum.md). `GOOGLE_CLIENT_ID` ve veritabanı ayarları boşken uygulama yerelde eskisi gibi girişsiz ve SQLite ile çalışır.
 
 ### Apollo.io gerçek veri entegrasyonu
+
+Apollo araması ve eşleştirmesi yalnızca ücretli Apollo planında çalışır: ücretsiz planda iki uç da kapalıdır (403 döner). Bu bölüm gerçek bir ücretli anahtarla denenmedi; istek ve yanıt biçimleri yalnızca sahte API ile sınandı.
 
 1. `.env.example` dosyasını `.env` olarak kopyalayın.
 2. Apollo hesabınızdan (Settings → Integrations → API) bir API anahtarı alıp `.env` içine yazın:
@@ -26,7 +29,7 @@ Cloud Run + Cloud SQL (PostgreSQL) üzerinde, Google ile girişli ve Gmail API'd
    ```
 3. Sunucuyu yeniden başlatın (`npm start`). "Lead Pipeline" sayfasındaki **Apollo: Bağlı** rozeti anahtarın tanındığını gösterir.
 4. "Gerçek Veri Çek" butonu, o an tanımlı ICP'deki sektör/lokasyon/unvan filtrelerine göre Apollo'nun gerçek insan veritabanında arama yapar ve bulunan kişileri e-posta zenginleştirmesiyle birlikte lead pipeline'a ekler. **Her arama ve zenginleştirme Apollo kredisi harcar** — bu geri alınamaz, bu yüzden `per_page` alanını (varsayılan 10, maksimum 25) küçük tutmanız önerilir.
-5. Apollo'da VKN (vergi kimlik no) verisi yoktur; mevcut müşteri çakışma kontrolü artık **şirket domaini** üzerinden yapılır ("Çakışma Kontrolü Çalıştır").
+5. Mevcut müşteri çakışma kontrolü **şirket alan adı** üzerinden yapılır ("Çakışma Kontrolü Çalıştır").
 
 ### Lusha e-posta yedeği (isteğe bağlı)
 
@@ -42,18 +45,19 @@ Onaylanan, gönderilen, açılan ve ulaşmayan mailler, gelen yanıtlar ve "kiş
 
 "Firma Geçmişi" sayfasında zaman çizelgesi, kişi bazlı **Ayrıldı** işareti ve CSV dışa aktarım (tüm firmalar veya tek firma) bulunur. Ayrıldı işaretli kişilere mail üretilmez ve gönderilmez. Özellik eklenmeden önce gönderilmiş mailler ilk açılışta otomatik aktarılır.
 
-Apollo anahtarı olmadan da uygulama "Örnek Veri Çek" ile tamamen çalışır (demo/POC modu, sabit örnek veriyle).
+Apollo anahtarı olmadan da uygulama "Örnek Veri Çek" ile çalışır (sekiz uydurma örnek lead); gerçek lead için CSV, Claude ile firma araştırması ya da Kampanya Ajanı kullanılır.
 
 ## Özellikler
 
-1. **ICP Tanımı** - Sektör, lokasyon, unvan ve acı noktası filtreleri
-2. **Veri Çekme** - Apollo.io'dan gerçek lead verisi (canlı arama) veya örnek lead verileri (10 firma, İstanbul bazlı)
-3. **Çakışma Kontrolü** - Şirket domaini üzerinden mevcut müşteri çakışma tespiti (5 mevcut müşteri)
-4. **AI E-posta Üretimi** - 3 senaryo: Maliyet, Teslimat Hızı, İade Süreci
-5. **İnsan Onayı** - Mail önizleme, düzenleme ve onay/red
-6. **E-posta Gönderimi** - Simülasyonlu gönderim + açılma takibi
-7. **Yanıt Yönetimi** - Otomatik satış temsilcisi yönlendirme
-8. **Raporlama** - KPI dashboard + detaylı rapor + CSV export
+1. **Şirket Profili ve ICP** - Ne sattığınız, kanıtlanmış bilgiler, hedef sektör, lokasyon ve unvan
+2. **Lead bulma** - CSV, Claude ile firma araştırması, Hunter ile kişi bulma, Kampanya Ajanı; Apollo ve Lusha (ücretli plan) ya da sekiz örnek lead
+3. **Çakışma kontrolü** - Şirket alan adı üzerinden mevcut müşterilerle karşılaştırma (liste ICP sayfasında: elle, CSV ile ya da HubSpot'tan)
+4. **Mail üretimi** - Claude ile kişiye özel ilk mail ve iki takip; Claude yoksa şablon
+5. **İnsan onayı** - Mail ve takipler birlikte okunur, düzenlenir, onaylanır; onaysız mail gitmez
+6. **Gönderim** - Gmail bağlıysa gerçek gönderim ve aynı konuşmada takipler (açılma takibi yoktur); bağlı değilse simülasyon (açılma ve yanıtlar canlandırılır, öyle işaretlenir)
+7. **Yanıt yönetimi** - Sınıflandırma, temsilci ataması, cevap taslağı, devir ve arama listesi
+8. **Ölçüm** - Kampanya hunisi, "Ne işe yarıyor?" kırılımı, haftalık özet, yanıtlardan öğrenme ve Asistan
+9. **CRM ve geçmiş** - HubSpot'a aktarım, silinmeyen firma geçmişi, CSV dışa aktarım
 
 ## Şirket Profili ve AI mail üretimi
 
@@ -69,7 +73,7 @@ Her kurulum tek bir şirket içindir. İlk açılışta **Şirket Profili** ekra
 - **Kişi Bul:** Araştırmayla ya da CSV ile eklenmiş, kişisi olmayan firmaların alan adında Hunter ile kişi arar ve ICP'deki hedef unvana en uygun olanı seçer (alan adı başına bir Hunter isteği). İlk aramada hedef unvanda kimse çıkmazsa ve hedef unvanlar tek bir bölümü gösteriyorsa (ör. bilgi işlem) aynı alan adı o bölümle bir kez daha aranır; bu ikinci bir istektir. Unvanı tam uymayan kişi ⚠ ile işaretlenir.
 - **Her biçimde CSV:** Apollo, LinkedIn Sales Navigator ya da başka bir araçtan dışa aktarılmış dosyalar sütun adları ne olursa olsun yüklenebilir; başlıklar tanınmazsa Claude sütunları eşleştirir (örnek satırlar maskelenerek gönderilir, kişilerin adı ve e-postası modele gitmez).
 
-- **Apollo** (ana kaynak): ICP'ye göre karar verici arama ve zenginleştirme; e-posta bulunamazsa Lusha yedeği.
+- **Apollo** (ücretli plan; gerçek anahtarla denenmedi): ICP'ye göre karar verici arama ve zenginleştirme; e-posta bulunamazsa Lusha yedeği.
 - **Lusha ile Ara** (`LUSHA_API_KEY`): ICP unvanları, konumu ve çalışan sayısıyla Lusha'da kişi arar (firma başına bir kişi), yalnızca e-postası olan kişilerin e-postasını açar. Pipeline'daki ve mevcut müşteri listesindeki firmalar atlanır.
 - **CSV'den Yükle**: LinkedIn, fuar listesi ya da başka bir araçtan gelen liste. Başlıklar Türkçe veya İngilizce tanınır (firma, e-posta veya domain zorunlu; ad, soyad, unvan, sektör, şehir, linkedin, telefon isteğe bağlı). Virgül ve noktalı virgül desteklenir; tekrarlayan e-postalar atlanır, CSV e-postaları doğrulanmamış sayılır.
 - **Hunter ile E-posta** (`HUNTER_API_KEY`): Kampanyadaki e-postası eksik leadler için domain + ad soyadla e-posta bulur, doğrulanmamış e-postaları doğrular (en fazla 25 lead; yalnızca Hunter'ın "valid" dediği doğrulanmış sayılır).
@@ -97,11 +101,11 @@ Her kurulum tek bir şirket içindir. İlk açılışta **Şirket Profili** ekra
 - **Uyum skoru (0-100):** Her lead kampanyasının ICP'sine göre puanlanır (sektör, çalışan sayısı, unvan, lokasyon, zamanlama sinyali, e-posta kalitesi). Pipeline'da skora tıklayınca her ölçütün gerekçesi görünür; liste skora göre sıralanır.
 - **Kaynaklı kanca:** Apollo verisinden (yeni göreve başlama, çalışan artışı, lokasyon sayısı, e-ticaret faaliyeti) mailin açılışına bir cümle eklenir. Kanıt ve kaynak mail önizlemesinde gösterilir; veri yoksa kanca uydurulmaz. (İş ilanı kancası için Apollo API anahtarınızda `job_postings` yetkisi gerekir.)
 - **Apollo dışı leadlerde kanca:** CSV ya da Lusha'dan gelen leadler "Apollo ile Kanca Ara" ile Apollo'da eşleştirilir; kişi doğrulanırsa aynı sinyallerden kanca üretilir (eşleşen kişi başına Apollo kredisi). Apollo kişiyi başka bir şirkette gösteriyorsa kanca yazılmaz, lead penceresinde uyarı çıkar. Ayrıca kendi bildiğiniz gerçek bir bilgiyi kanca yapabilirsiniz: CSV'ye `kanca` sütunu ekleyin ya da lead penceresinde "Kendi kancanı yaz"a tıklayın. Kendi kancanız mailde "Sizin notunuz" kaynağıyla görünür ve Apollo kancasının önüne geçer.
-- **Yanıt sınıflandırma:** Gelen yanıt ilgili / bilgi istiyor / daha sonra / yanlış kişi / ilgilenmiyor / listeden çıkar / otomatik yanıt olarak etiketlenir, önceliklendirilir, bölgeye göre temsilciye atanır ve temsilci için cevap taslağı hazırlanır (AI müşteriye kendisi yanıt vermez). "Listeden çıkar" diyenler kara listeye alınır. Yanıt Yönetimi sayfasından gerçek bir yanıtı yapıştırarak da sınıflandırabilirsiniz.
+- **Yanıt sınıflandırma:** Gelen yanıt ilgili / bilgi istiyor / daha sonra / yanlış kişi / ilgilenmiyor / listeden çıkar / otomatik yanıt olarak etiketlenir, önceliklendirilir, Şirket Profili'ndeki dağıtım kuralına göre temsilciye atanır ve temsilci için cevap taslağı hazırlanır (AI müşteriye kendisi yanıt vermez). "Listeden çıkar" diyenler ret listesine alınır. Yanıt Yönetimi sayfasından gerçek bir yanıtı yapıştırarak da sınıflandırabilirsiniz.
 - **Yanıt sınıflandırma (Claude):** `ANTHROPIC_API_KEY` varsa gerçek yanıtlar (Gmail'den okunan veya yapıştırılan) Claude ile sınıflandırılır; gerekçe ve temsilci için cevap taslağı yanıt penceresinde görünür. Taslakta fiyat/tarih uydurulmaz, köşeli parantezli yer tutucu bırakılır. "Listeden çıkar" ifadesi kurallarla yakalanırsa Claude ne derse desin ret sayılır. Claude kullanılamazsa (anahtar yok, hata, günlük sınır) kural tabanlı sınıflandırma devreye girer. Simülasyon yanıtları Claude'a gönderilmez.
 - **Takip dizileri:** Claude ilk maille birlikte iki kısa takip maili yazar (varsayılan 3. ve 7. gün; Şirket Profili'ndeki "takip günleri" alanından ya da her mailin penceresinden değiştirilir). Mail penceresinde düzenlenir ve ilk maille birlikte onaylanır; istenirse kapatılır. Gmail'den gönderilen mailin takipleri aynı konuşmaya yanıt olarak, yalnızca hafta içi 09:00–18:00 (İstanbul) arasında gider. Yanıt, bounce, "listeden çıkar" veya "kişi şirketten ayrıldı" gelirse kalan takipler kendiliğinden iptal olur; mail penceresindeki "Takibi durdur" ile elle de durdurulur. Durum e-posta tablosunda görünür.
 - **Ek dosyalar:** E-posta Kampanyası sayfasındaki "Dosya Ekle" ile sunum, vaka analizi gibi dosyalar yüklenir (PDF, PowerPoint, Word, Excel, görsel; dosya başına 5 MB). Her dosya için hangi maile ekleneceği seçilir: ilk mail, 1. takip ya da 2. takip. Yanıta cevap yazarken de dosya eklenebilir. İlk soğuk maile dosya eklemek spam filtrelerine takılma olasılığını artırır; takip mailine ya da cevaba eklemek daha güvenlidir.
-- **Arka planda yanıt okuma:** Cloud Scheduler saatte bir yanıtları okur, Claude ile sınıflandırır, takipleri gönderir; uygulama kapalıyken de çalışır. Uygulama açıkken aynı iş 10 dakikada bir yapılır. Kurulum: `bash scripts/gcp-scheduler.sh <gcloud-yapilandirmasi> <proje-id>` (CRON_SECRET'ı Secret Manager'a koyar, Cloud Run'a bağlar, görevi oluşturur).
+- **Arka planda yanıt okuma:** Cloud Scheduler saatte bir yanıtları okur, Claude ile sınıflandırır, takipleri gönderir; uygulama kapalıyken de çalışır. Uygulama açıkken aynı iş 3 dakikada bir ve sekmeye her dönüşte yapılır. Kurulum: `bash scripts/gcp-scheduler.sh <gcloud-yapilandirmasi> <proje-id>` (CRON_SECRET'ı Secret Manager'a koyar, Cloud Run'a bağlar, görevi oluşturur).
 - **Yeni yanıt bildirimi:** Şirket Profili'ne bildirim e-postası yazarsanız, yeni bir gerçek yanıt geldiğinde o adrese sınıfı ve metniyle birlikte özet mail gider; uygulama kapalıyken de çalışır. Uygulama açıkken yanıtlar 3 dakikada bir ve sekmeye her dönüşte kendiliğinden kontrol edilir.
 - **Temsilci dağıtımı:** Yanıtların temsilcilere bölgeye göre mi, sektöre göre mi, yoksa eşit mi dağıtılacağı Şirket Profili'nden seçilir.
 - **CRM notları:** HubSpot bağlıysa firma geçmişindeki her gelişme (gönderilen mail, takip, gelen yanıt, gönderilen cevap, ulaşmayan mail, listeden çıkma, kişinin ayrılması) ilgili kişi ve firmaya not olarak düşer; sıcak yanıtta fırsat açılır.
@@ -114,7 +118,20 @@ Her kurulum tek bir şirket içindir. İlk açılışta **Şirket Profili** ekra
 - **Kampanya hunisi ve "Ne işe yarıyor?":** Dashboard'daki huni, leadlerin hangi aşamaya kadar ilerlediğini ve her aşamanın bir öncekine oranını gösterir. Altındaki tablo yanıt oranını kancaya, sektöre, unvana, mail motoruna ya da gönderim kutusuna göre karşılaştırır. Ulaşan maili 5'ten az olan satırlar "Örnek küçük" diye işaretlenir; o satırlardaki orana göre karar vermeyin. Gmail bağlı değilken değerler simülasyondur ve öyle yazılır.
 - **Yanıtlardan öğren:** ICP sayfasındaki "Yanıtlardan öneri çıkar" düğmesi, gönderdiğiniz maillerin sonuçlarını sektör ve unvana göre tablolar ve ICP için öneri çıkarır: ICP'de olmadığı hâlde olumlu yanıt veren gruplar için "ICP'ye ekle", ICP'de olduğu hâlde hiç olumlu yanıt vermeyenler için "ICP'den çıkar". Kampanya seçiliyse o kampanyanın kendi ICP'siyle karşılaştırılır. Ulaşan maili 5'ten az olan gruplar için öneri çıkmaz. Gerçek gönderim varsa Claude tabloyu yorumlar ve gerekçe yazar; simülasyon sonuçlarında yalnızca kural tabanlı öneri gösterilir. Öneriler önceden seçili gelmez; seçtikleriniz forma yazılır ve ICP ancak "ICP Kaydet" ile değişir.
 - **Haftalık özet:** Dashboard'daki "Haftalık özet" kartı çeyrek hedefinize göre gidişatı ("4 / 10, bu hızla çeyrek sonunda yaklaşık 5"), son 7 günün ve çeyreğin gönderim ve yanıt sayılarını, HubSpot bağlıysa açık fırsatları, 14 gündür hareketsiz kalanları ve haftanın kazanılan/kaybedilenlerini gösterir; altında öneriler yer alır. Hedefi Şirket Profili'nden girersiniz: sayı, ölçüt (olumlu yanıt ya da toplantı) ve toplantı için HubSpot'taki aşamanın adı. Toplantı sayısı CRM'den okunur: bu çeyrekte açılmış ve o aşamaya ya da ilerisine gelmiş fırsatlar sayılır. "Haftalık özet maili"ni açarsanız aynı özet her pazartesi sabahı bildirim adresinize gelir; karttaki "Özeti şimdi mail gönder" düğmesi beklemeden yollar. Gerçek gönderim ya da CRM verisi yokken mail gönderilmez. HubSpot özel uygulamasında fırsatları okuma izni (`crm.objects.deals.read`) gerekir.
-- **Rehberli tur:** Demoda ilk açılışta dokuz adımlık bir tur başlar; üstteki demo uyarısındaki "Turu başlat" düğmesiyle yeniden açılır.
+- **Rehberli tur:** Demoda ilk açılışta on adımlık bir tur başlar; üstteki demo uyarısındaki "Turu başlat" düğmesiyle yeniden açılır.
+
+## Asistan
+
+"Asistan" sayfasında kampanya ve satış hattı hakkında yazarak soru sorarsınız (`ANTHROPIC_API_KEY` gerekir ve ücretlidir; Gemini sağlayıcısında çalışmaz). Asistan uygulamanın kendi verisini okur: kampanya durumu ve huni, gönderim ve yanıt sayıları, yanıtlar ve sınıfları, zamanlanmış takipler, arama listesi, çeyrek hedefine göre gidişat, HubSpot'taki açık fırsatların özeti, gönderim kutularının limiti, bugün kalan toplam ve bounce freni. Kapsamı sağ üstteki kampanya seçici belirler; haftalık özet, CRM ve kutu durumu her zaman bütün kurulumu kapsar. Sayfadaki hazır sorulardan biriyle başlayabilirsiniz ("Kampanya ne durumda, çeyrek hedefine göre neredeyiz?", "Bugün kimi aramalıyım?").
+
+- **Ne yapamaz:** Mail gönderemez, mail onaylayamaz; lead ekleyemez, silemez ya da değiştiremez; durmuş bir gönderim kutusunu devam ettiremez; ret listesine dokunamaz. Bunlar için ilgili sayfayı kullanırsınız. Müşteriye gidecek mail ya da mesaj taslağı yazmak da görevi değildir; bunun için uygulamanın mail üretimi ve onay akışı vardır.
+- **Fırsat önerisi:** Önerebildiği tek değişiklik CRM'de fırsat açmaktır. "Olumlu yanıt verenler için CRM'de fırsat önerir misin?" derseniz yanıtın altında kişi başına bir kart çıkar (bir soruda en fazla üç). **CRM'de fırsat aç** düğmesine basmadan HubSpot'a hiçbir şey yazılmaz; basınca fırsat uygulamanın her zamanki yoluyla açılır, **Vazgeç** kartı kapatır. Ret listesindeki, maili geri dönen, zaten fırsatı olan, geçerli e-postası olmayan ya da yalnızca simülasyonla gönderilmiş kişi için öneri kabul edilmez; kartın yerinde uygulamanın neden reddettiği yazar. Kartta "Onay verildi ama sonuç kaydedilemedi" görürseniz fırsatın açılıp açılmadığını kişinin kaydından ya da HubSpot'tan kontrol edin.
+- **Adlar modele gitmez:** Kişi ve firma adları, e-posta adresleri ve telefonlar Claude'a gönderilmez; model `l1`, `c1` gibi kodlar görür, adlar ekranda yerine konur. Sorunuzda geçen kayıtlı adlar da koda çevrilir ve sorunun altındaki "Modele gitmeyenler" satırı neyin gizlendiğini gösterir. Kayıtlarınızda olmayan bir kişinin adını soruya yazmayın: adres ve telefon silinir ama tanınmayan bir ad olduğu gibi gidebilir. Bir kişinin adıyla aynı olan gündelik bir sözcük ("açar", "güler") de gizlenebilir; soru yanlış anlaşılırsa başka sözcüklerle sorun. Asistan mail ve yanıt metinlerini görmez, yalnızca yanıtın sınıfını ve tarihini görür.
+- **Sayıları doğrulayın:** Her yanıtın altında "Asistanın okuduğu veri" başlığıyla, asistanın o soru için okuduğu tablolar durur (soru anındaki durum). Sayıları uygulama hesaplar, yanıt metnini model yazar. Uygulama yanıt metnindeki sayıları ayrıca denetlemez: model bir sayıyı yanlış aktarabilir ya da yanlış şeye bağlayabilir, karar vermeden önce tabloya bakın. Gmail bağlı değilken sayılar simülasyondur ve yanıtın üstünde öyle işaretlenir.
+- **Sınırlar:** Bir sohbette en fazla 30 soru sorulur, soru 1000 karakteri geçemez. Asistan günde en fazla 40 model turu atar (`ASSISTANT_DAILY_LIMIT`; bir soru en çok 6 tur harcar) ve her tur günlük AI sınırına (`DAILY_AI_LIMIT`) da sayılır. Son 10 sohbet saklanır ve sayfanın altında listelenir; asistan bir sohbette konuşulanı başka bir sohbette hatırlamaz, "Tüm verileri sıfırla" sohbetleri de siler.
+- **Demoda:** Soru yazılamaz ve model çağrılmaz. Üç hazır sorunun yanıtı kayıtlı bir canlandırmadır: tablolar asistanın araçlarının örnek veride gerçekten ürettiği sonuçlardır, yanıt metinleri ise model tarafından değil bu demo için elle yazılmıştır.
+
+Asistan gerçek Claude ile bir kez, uydurma veriyle ve sekiz sabit soruyla denendi (1 Ocak 2027): denemenin bulduğu hatalar düzeltildikten sonra sorulan sekiz sorunun hepsinde yanıttaki bütün sayılar, kişiler ve tarihler tablolardakiyle aynıydı. Bir soru 6–12 saniye sürdü ve kabaca 0,06 dolar tuttu (fırsat önerisi 0,10 dolar). Deneme tek çalıştırmadır: her soruda sayıları tablodan doğrulamayı sürdürün. Görülen kusurlar: yanıtlar istenenden uzun olabiliyor; model adları görmediği için ad sonuna gelen ek ekranda yanlış düşebiliyor ("Mert Uçar'e"); model tabloda olmayan küçük yorumlar ekleyebiliyor. İngilizce soru, fırsat önerisinin gerçek HubSpot'ta açılması ve canlı ortam henüz denenmedi.
 
 ## Güvenlik
 
@@ -136,8 +153,8 @@ Sunucu kuralları, giriş ve Gmail bağlantısı, takip dizileri, veri sağlayı
 Kampanyalar ve leadler sunucuda kayıt kayıt saklanır; tarayıcı yalnızca değişen kaydı gönderir. İki pencere ya da iki kişi aynı anda çalışabilir: farklı leadlerdeki değişiklikler birbirini ezmez, aynı lead iki yerde değiştirilirse ilk kaydedilen kalır ve diğer pencere uyarılır. Eski sürümden kalan veriler ilk açılışta kendiliğinden yeni yapıya taşınır.
 
 
-`npm start` ile çalışırken ICP, kampanyalar ve leadler sunucudaki SQLite veritabanında (`data/leadgen.db`) saklanır; tarayıcı verisi silinse bile sayfa açılışında geri yüklenir. Sol alttaki satır durumu gösterir. Sunucu yoksa (`python3 -m http.server`) veriler yalnızca o tarayıcıda tutulur.
+`npm start` ile çalışırken ICP, kampanyalar ve leadler sunucudaki veritabanında saklanır (yerelde SQLite, `data/leadgen.db`; `DATABASE_URL` tanımlıysa PostgreSQL); tarayıcı verisi silinse bile sayfa açılışında geri yüklenir. Sol alttaki satır durumu gösterir.
 
 Apollo'dan veri çekerken daha önce çekilmiş veya mevcut müşteri olan firmalar kredi harcanmadan atlanır, aynı ICP araması kaldığı sayfadan devam eder.
 
-Sıfırlamak için Dashboard'daki **Tüm Verileri Sıfırla** butonu (hem tarayıcıyı hem sunucuyu temizler) veya konsolda `store.resetAll()`.
+Sıfırlamak için Dashboard'daki **Tüm Verileri Sıfırla** butonu (hem tarayıcıyı hem sunucuyu temizler).

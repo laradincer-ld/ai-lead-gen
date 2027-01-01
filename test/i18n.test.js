@@ -118,6 +118,10 @@ describe('UI_LANG', () => {
       const [run] = (await c.get('/api/agent/runs?profile=main')).data.runs;
       assert.equal(run.status, 'done');
       assert.match(run.result.summary, /^I found five companies/);
+      // Asistanın kayıtlı sohbeti de İngilizcedir.
+      const [chat] = (await c.get('/api/assistant/chats?profile=main')).data.chats;
+      assert.equal(chat.turns[0].text, 'How is the campaign doing, and where are we against the quarterly goal?');
+      for (const t of chat.turns) assert.ok(!TURKISH.test(t.text), t.text);
       assert.equal((await c.put('/api/state/company', { name: 'x' })).status, 403);
     });
   });
@@ -125,6 +129,11 @@ describe('UI_LANG', () => {
   it('iki dildeki örnek veri aynı yapıdadır', () => {
     const load = (f) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'demo', f), 'utf8'));
     const tr = load('seed.json'), en = load('seed.en.json');
-    for (const table of ['campaigns', 'leads', 'prospects', 'agent_runs']) assert.equal(en[table].length, tr[table].length, table);
+    for (const table of ['campaigns', 'leads', 'prospects', 'agent_runs', 'assistant_chats']) assert.equal(en[table].length, tr[table].length, table);
+    // Asistanın kayıtlı sohbeti iki dilde aynı soruları, aynı araçları ve aynı sayıları taşır.
+    const turns = (seed) => JSON.parse(seed.assistant_chats[0].state).turns;
+    assert.deepEqual(turns(en).map((t) => [t.role, (t.tools || []).map((x) => x.tool).join()]), turns(tr).map((t) => [t.role, (t.tools || []).map((x) => x.tool).join()]));
+    const numbers = (seed) => turns(seed).filter((t) => t.role === 'assistant').map((t) => (t.text.match(/\d+(?:[.,]\d+)?/g) || []).map((n) => n.replace(',', '.')).join(' '));
+    assert.deepEqual(numbers(en), numbers(tr));
   });
 });

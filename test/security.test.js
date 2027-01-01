@@ -132,6 +132,31 @@ describe('girişsiz istekler', () => {
 });
 
 describe('oturum ve canlı ortam kontrolleri', () => {
+  it('oturum anahtarı olmayan sunucu (demo) sahte çerezli istekle düşmez', async () => {
+    // Demo servislerinde SESSION_SECRET yoktur; imza denetimi hata fırlatırsa yakalanmamış hata süreci düşürür.
+    const s = await startServer({ env: { SESSION_SECRET: '', DEMO_MODE: '1' } });
+    try {
+      const post = () => fetch(`${s.url}/auth/gmail/disconnect`, { method: 'POST', headers: { Cookie: 'alg_session=a.b' } });
+      assert.equal((await post()).status, 401);
+      assert.equal((await post()).status, 401, 'sunucu hâlâ ayakta');
+      assert.equal((await fetch(`${s.url}/api/state`, { headers: { Cookie: 'alg_session=a.b' } })).status, 200);
+    } finally { await s.stop(); }
+  });
+
+  it('bozuk çerez (çözülemeyen yüzde dizisi, ASCII olmayan imza) sunucuyu düşürmez', async () => {
+    // Çerez çözme ve imza karşılaştırması da hata fırlatabilir; /auth/ yolu giriş istemediği için tek istek yeter.
+    const bad = ['x=%', 'alg_session=%', 'alg_session=a.' + '%C3%A9'.repeat(43)];
+    for (const opts of [{ env: { SESSION_SECRET: '', DEMO_MODE: '1' } }, { auth: true, env: { ALLOWED_EMAILS: 'kalan@test.example' } }]) {
+      const s = await startServer(opts);
+      try {
+        for (const Cookie of bad) {
+          assert.equal((await fetch(`${s.url}/auth/gmail/disconnect`, { method: 'POST', headers: { Cookie } })).status, 401, Cookie);
+          assert.ok((await fetch(`${s.url}/login.html`, { headers: { Cookie }, redirect: 'manual' })).status < 500, Cookie);
+        }
+      } finally { await s.stop(); }
+    }
+  });
+
   it('izinli listeden çıkarılan hesabın açık oturumu da geçersiz olur', async () => {
     const open = await startServer({ auth: true, env: { ALLOWED_EMAILS: 'eski@test.example,kalan@test.example' } });
     const strict = await startServer({ auth: true, env: { ALLOWED_EMAILS: 'kalan@test.example' } }); // aynı oturum anahtarı, liste daraltılmış
@@ -171,6 +196,16 @@ describe('CSV dışa aktarım ve siteler arası istekler', () => {
     assert.ok(csv.includes(`"'=HYPERLINK(""http://kotu.example"",""tıkla"")"`), csv);
     assert.ok(csv.includes(`"'+905550000000"`) && csv.includes(`"'@SUM(1+1)"`) && csv.includes(`"'-2+3"`));
     assert.ok(csv.includes('"normal ""tırnaklı"" not"'), 'normal hücrelere dokunulmaz');
+  });
+
+  it('tarayıcıdaki rapor CSV\'si de aynı korumayı uygular', () => {
+    const ui = loadClient();
+    ui.app.leads = [{ id: 1, company_name: '=HYPERLINK("http://kotu.example","tıkla")', contact_name: '+905550000000', title: '@SUM(1+1)', ai_email_subject: '-2+3', city: 'normal "tırnaklı" şehir', status: 'sent' }];
+    const csv = ui.app.reportCsv();
+    assert.ok(csv.includes(`"'=HYPERLINK(""http://kotu.example"",""tıkla"")"`), csv);
+    assert.ok(csv.includes(`"'+905550000000"`) && csv.includes(`"'@SUM(1+1)"`) && csv.includes(`"'-2+3"`));
+    assert.ok(csv.includes('"normal ""tırnaklı"" şehir"'), 'normal hücrelere dokunulmaz');
+    assert.equal(ui.get('Rules').csvCell(null), '""');
   });
 
   it('başka bir siteden gelen yazma isteği reddedilir; kendi adresinden ve tarayıcı dışından gelen kabul edilir', async () => {

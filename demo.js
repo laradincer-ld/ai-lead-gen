@@ -37,7 +37,7 @@ function middleware(req, res, next) {
 }
 
 // Veritabanı boşsa örnek veriyi yükler. Dosya depodadır ve yalnızca scripts/build-demo-seed.js üretir.
-const TABLES = ['app_state', 'campaigns', 'leads', 'interaction_history', 'prospects', 'agent_runs'];
+const TABLES = ['app_state', 'campaigns', 'leads', 'interaction_history', 'prospects', 'agent_runs', 'assistant_chats'];
 async function seed(db) {
   const existing = await db.all("SELECT key FROM app_state WHERE key = 'company'");
   if (existing.length) return 0;

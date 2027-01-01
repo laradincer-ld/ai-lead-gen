@@ -2,14 +2,14 @@
 
 An outbound sales workspace for a small B2B team: define who you sell to, find the companies and people, write a personal first email and two follow-ups with Claude, approve every message yourself, send from a pool of Gmail mailboxes, and route the replies to the right sales rep.
 
-It is a working application, not a prototype of one screen: about 450 automated tests, a deployment on Cloud Run with PostgreSQL, and a public read-only demo.
+It is a working application, not a prototype of one screen: about 520 automated tests, a deployment on Cloud Run with PostgreSQL, and a public read-only demo.
 
 **Try it (no sign-in, sample data, nothing is sent):**
 
 - English: https://leadgen-demo-en-344629457065.europe-west1.run.app
 - Turkish: https://leadgen-demo-344629457065.europe-west1.run.app
 
-The demo opens with a short guided tour (nine steps, two minutes) that walks through the funnel, the agent, approval and reply handling. You can restart it from the banner at the top.
+The demo opens with a short guided tour (ten steps, two minutes) that walks through the funnel, the agent, the assistant, approval and reply handling. You can restart it from the banner at the top.
 
 The product was built for the Turkish market, so Turkish is the source language of the interface and of the generated emails. The English interface is a translation layer on top; see [Languages](#languages).
 
@@ -43,6 +43,7 @@ Company profile → ICP → find leads → overlap check → AI email + 2 follow
 | Handoff | The BDR introduces the assigned rep in the same thread; later customer replies are forwarded to the rep. |
 | Call list | Contacts whose email sequence finished without a reply are listed for a phone call. The app calls no one: the rep calls, and records the outcome (meeting booked, spoke, no answer, call back on a date). Claude can write a short call brief from the company profile; it never sees the contact's name, address or number. Outcomes go to the company history and to HubSpot as notes, and do not change the email reply rate. |
 | Campaign agent | You write the goal in one sentence. Claude researches companies, changes its approach when results are weak, looks up decision makers and returns a list with its reasoning. It cannot send or save anything. |
+| Assistant | A narrow chat over the app's own data: campaign status and funnel, replies and their classes, scheduled follow-ups, the call list, progress against the quarterly goal, open deals in HubSpot, mailbox limits. It reads through eight tools that call the same functions as the dashboard, and the data it read is shown as tables under each answer so the numbers can be checked. Its only write tool is a proposal to open a CRM deal: a card appears, and the deal is opened through the existing CRM path only when you click. It cannot send or approve an email, change a lead, resume a paused mailbox or touch the opt-out list. It has been run once against the real Claude API, on eight fixed questions over made-up data; the run and the bug it found are in the case study. |
 | Dashboard | A campaign funnel (lead → email ready → approved → sent → delivered → reply → positive reply → handed off) with the conversion at each step, and a "what works" table that breaks reply rate down by hook, sector, title, email engine or sending mailbox. Rows with fewer than five delivered emails are flagged as a small sample. |
 | Learning from replies | The ICP page can turn send results into ICP suggestions: which sectors and titles outside the ICP reply positively, and which ones inside it never do. The numbers are computed in code; with real sends Claude adds a reading of the table, and the server re-checks every suggestion it makes against the table. Suggestions only fill the form; the ICP changes when you save it. |
 | Weekly summary | A Dashboard card and an optional Monday email: progress against a quarterly goal (positive replies, or meetings read from the CRM) with an end-of-quarter projection, the week's sends and replies, open deals in HubSpot (count, value, stages, deals idle for 14 days, won and lost this week) and rule-based suggestions such as "at this pace you end at 5 of 10; consider a new campaign". All numbers are computed in code; the CRM is only read. |
@@ -56,6 +57,7 @@ Outbound email is easy to automate badly. Most of the code is about not doing th
 - **No personal data goes to the model.** Email generation receives company, title, sector and city, never a name or an address. Names inside a hook are swapped for placeholders before the request and restored afterwards. CSV sample rows are masked before column mapping. The campaign agent sees companies as `c1`, `c2` and contacts as a title and a verification status.
 - **Hooks come from data or are left out.** A hook needs a source (Apollo signal, a verified match, or a note the user wrote). Research findings never become a hook without the user reading the source. Every source URL returned by web research is checked against the actual search results; unverified ones are flagged.
 - **The agent has a budget and no hands.** Ten model turns, two research calls and a capped number of contact lookups per run. Its output is a suggestion list. Its memory of earlier runs is derived from what the user accepted and rejected, not written by the model, so text from the web cannot turn into a standing instruction.
+- **The assistant can read and propose, nothing else.** Its tools return contacts as `l1`, companies as `c1` and deals as `d1`; names, addresses, phone numbers, reply text and email text never reach the model, and the browser puts the names back on screen. The question you type is masked the same way before it is sent, and the screen shows what was hidden. That part is best effort: a name that is not in your records and is typed without a title passes through. The numbers come from the tools, but the sentence around them is the model's, and the app does not check that text: the data the tools returned is drawn as tables under each answer, and that is where a number is verified. The server stores a deal proposal and never calls the CRM itself; it rejects a proposal for a contact who opted out, bounced, already has a deal or was only ever sent a simulated email, and a proposal is claimed on the server before the deal is opened, so a double click or a second window cannot open two.
 - **The model does not get to invent the evidence.** For ICP suggestions the model sees only a company-level table (sector and title labels, counts, the current ICP), never names, addresses or reply text. Each suggestion must point at a row of that table, and the server drops it if the row does not exist, the sample is under five delivered emails, or the counts do not support it. No Claude call is made on simulated data.
 - **Sender reputation is enforced on the server.** Warm-up limits for new mailboxes, a daily cap per mailbox, a bounce brake that stops sending at 10% bounces, and a 30-day cooldown per address across all mailboxes.
 - **Unsubscribe always works.** Every email carries a signed one-click unsubscribe link and a `List-Unsubscribe-Post` header. The server refuses to send an email without the opt-out line or to an address on the opt-out list.
@@ -76,7 +78,7 @@ Open http://localhost:3000. With an empty `.env` the app runs without sign-in, o
 
 | Variable | Enables |
 | --- | --- |
-| `ANTHROPIC_API_KEY` | Claude for emails, reply classification, CSV column mapping, web research and the campaign agent |
+| `ANTHROPIC_API_KEY` | Claude for emails, reply classification, CSV column mapping, web research, the campaign agent and the assistant |
 | `APOLLO_API_KEY`, `LUSHA_API_KEY`, `HUNTER_API_KEY` | Lead search, email lookup and verification. Apollo's people search and match endpoints are closed on its free plan (both returned 403 when tried), so Apollo needs a paid key. |
 | `HUBSPOT_ACCESS_TOKEN` | Existing customers from the CRM, notes and deals written back |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in and sending through the Gmail API |
@@ -100,7 +102,7 @@ npm run demo:en
 npm test
 ```
 
-About 450 tests in roughly ten seconds. A fake layer loaded into the server process imitates Google OAuth, Gmail, Claude, Apollo, Lusha, Hunter and HubSpot in memory; any unknown outbound address fails the test, so the suite cannot reach a real service or spend credits. The browser script runs in Node against a fake DOM, which is how the business rules and the end-to-end flow are covered without a browser.
+About 520 tests in roughly ten seconds. A fake layer loaded into the server process imitates Google OAuth, Gmail, Claude, Apollo, Lusha, Hunter and HubSpot in memory; any unknown outbound address fails the test, so the suite cannot reach a real service or spend credits. The browser script runs in Node against a fake DOM, which is how the business rules and the end-to-end flow are covered without a browser.
 
 ## How it is built
 
@@ -123,11 +125,11 @@ The language of the emails is a separate setting in the company profile (Turkish
 
 | | |
 | --- | --- |
-| Run against the real service | Google sign-in, Gmail sending and reply reading (test mode, mail redirected to a test inbox), Claude email generation in Turkish and English, web research, the campaign agent with Claude and Hunter, HubSpot sync on a free account, Gemini on Vertex AI, the domain check (SPF, DKIM, DMARC) |
+| Run against the real service | Google sign-in, Gmail sending and reply reading (test mode, mail redirected to a test inbox), Claude email generation in Turkish and English, web research, the campaign agent with Claude and Hunter, HubSpot sync on a free account, Gemini on Vertex AI, the domain check (SPF, DKIM, DMARC). The assistant, once: eight fixed questions on made-up data with real Claude and a fake Gmail and CRM. Asked after the fixes that run led to, all eight matched the tool data on every number, person and date (one run per question) |
 | Running now | A first small campaign to real recipients, sent from a Google Workspace mailbox. The first follow-ups went out on schedule through the hourly background job, and the bounce brake paused the mailbox on real bounces until a person resumed it. Results are not in yet and will be written up when the sequence ends |
 | Not done yet | Handoff to a rep outside test mode; it needs a warm reply from that campaign |
-| Only against fakes | Sending from several real mailboxes, Lusha, Claude on Vertex AI (no quota), Apollo (its search is closed on the free plan). The call list's rules and call outcomes mirrored to HubSpot (the card was seen only in the demos, on simulated data; the call brief was run once against real Claude at the model layer, not end to end from the UI). |
-| Simulated by design | Opens, bounces and replies when Gmail is not connected, everything in the demo, and all data in the prospect pool. The demo campaign is scripted: the pattern it shows (emails with a hook get more replies) is an illustration, not a finding |
+| Only against fakes | Sending from several real mailboxes, Lusha, Claude on Vertex AI (no quota), Apollo (its search is closed on the free plan). The call list's rules and call outcomes mirrored to HubSpot (the card was seen only in the demos, on simulated data; the call brief was run once against real Claude at the model layer, not end to end from the UI). The assistant's deal proposal against a real HubSpot (a proposal made by the real model was confirmed against the fake one only), the assistant in English, and the assistant on the deployed app. |
+| Simulated by design | Opens, bounces and replies when Gmail is not connected, everything in the demo, and all data in the prospect pool. The assistant's three answers in demo mode are a recorded re-enactment: its tools really ran on the sample data and the tables are those results, but the answer texts were written by hand, and the page says so. The demo campaign is scripted: the pattern it shows (emails with a hook get more replies) is an illustration, not a finding |
 
 Each real run, with its numbers and what went wrong, is in the [case study](docs/case-study.md#what-i-measured); the full list and known limits are at the end of [CLAUDE.md](CLAUDE.md) (Turkish).
 

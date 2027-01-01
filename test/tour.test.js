@@ -11,7 +11,7 @@ describe('rehberli tur', () => {
   const text = (id) => ui.element(id).textContent;
 
   it('her adımın sayfası, hedefi, başlığı ve metni vardır; sayfalar menüde gerçekten bulunur', () => {
-    const pages = ['company', 'dashboard', 'icp', 'pipeline', 'emails', 'responses', 'campaigns', 'agent', 'prospects', 'history', 'reports'];
+    const pages = ['company', 'dashboard', 'icp', 'pipeline', 'emails', 'responses', 'campaigns', 'agent', 'assistant', 'prospects', 'history', 'reports'];
     assert.ok(steps.length >= 6);
     for (const s of steps) {
       assert.ok(pages.includes(s.page), s.page);

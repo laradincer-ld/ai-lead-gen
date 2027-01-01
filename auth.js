@@ -39,8 +39,12 @@ function readSession(req) {
   if (!raw) return null;
   const [payload, sig] = raw.split('.');
   if (!payload || !sig) return null;
-  const expected = sign(payload);
-  if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  // Oturum anahtarı yoksa (giriş kapalı kurulum, demo) imza üretilemez: çerez geçersiz sayılır, istek düşmez.
+  let expected;
+  try { expected = sign(payload); } catch { return null; }
+  // Uzunluk bayt olarak karşılaştırılır: ASCII olmayan imzada karakter sayısı tutsa da timingSafeEqual hata fırlatır.
+  const a = Buffer.from(sig), b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   try {
     const s = JSON.parse(Buffer.from(payload, 'base64url').toString());
     return s.exp > Date.now() ? s : null;
@@ -51,7 +55,8 @@ function parseCookies(req) {
   const out = {};
   String(req.headers.cookie || '').split(';').forEach((p) => {
     const i = p.indexOf('=');
-    if (i > 0) out[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim());
+    // Çözülemeyen değer (tek başına "%") atlanır: bozuk çerez isteği düşürmez.
+    if (i > 0) { try { out[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim()); } catch { /* geçersiz çerez */ } }
   });
   return out;
 }
@@ -187,10 +192,13 @@ function install(app) {
   });
 
   app.post('/auth/gmail/disconnect', async (req, res) => {
-    const s = readSession(req);
-    if (!s) return res.status(401).json({ error: 'Giriş gerekli' });
-    await deleteRefreshToken(s.email);
-    res.json({ success: true });
+    // Express 4 async işleyicideki hatayı yakalamaz; yakalanmamış hata süreci düşürür. Gövdenin tamamı sarılıdır.
+    try {
+      const s = readSession(req);
+      if (!s) return res.status(401).json({ error: 'Giriş gerekli' });
+      await deleteRefreshToken(s.email);
+      res.json({ success: true });
+    } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
   // Bundan sonraki her şey (sayfalar ve /api) giriş ister — giriş etkinse.

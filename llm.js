@@ -503,10 +503,12 @@ Kurallar:
 // Araç kullanan tek bir model turu: konuşmayı ve araç tanımlarını alır, modelin yanıtını (metin ve araç çağrıları)
 // olduğu gibi döndürür. Döngüyü, araçları ve bütçeyi çağıran yürütür (bkz. agent.js). Yanıt içeriği bir sonraki
 // turda değiştirilmeden geri gönderilmelidir (düşünme blokları dahil).
-async function agentTurn({ system, messages, tools, effort = 'medium', maxTokens = 8000 }) {
+// `toolChoice` verilirse (ör. { type: 'none' }: bu turda araç çağırma, yalnızca yaz) isteğe eklenir; verilmezse model
+// kendisi karar verir. Zorunlu araç seçimi ('any' / 'tool') güncel modellerde reddedilir, burada kullanılmaz.
+async function agentTurn({ system, messages, tools, effort = 'medium', maxTokens = 8000, toolChoice = null, unsupported = 'Kampanya ajanı Gemini sağlayıcısında henüz desteklenmiyor' }) {
   const p = provider();
-  if (p === 'gemini') throw fail('Kampanya ajanı Gemini sağlayıcısında henüz desteklenmiyor', 501, 'NOT_SUPPORTED');
-  const params = { model: MODEL, max_tokens: maxTokens, output_config: { effort }, system, tools, messages };
+  if (p === 'gemini') throw fail(unsupported, 501, 'NOT_SUPPORTED');
+  const params = { model: MODEL, max_tokens: maxTokens, output_config: { effort }, system, tools, messages, ...(toolChoice ? { tool_choice: toolChoice } : {}) };
   const response = p === 'vertex_claude'
     ? await getVertexClient().beta.messages.create(params)
     : await getClient().beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });

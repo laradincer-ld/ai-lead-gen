@@ -168,11 +168,49 @@ describe('PostgreSQL üzerinde', { skip: !ADMIN_URL && 'TEST_DATABASE_URL tanım
     await c.put('/api/state/company', { value: company });
   });
 
+  it('asistan: sohbet JSONB durumda saklanır; adım kilidi ve öneri kararı SQLite ile aynı çalışır', async () => {
+    const at = new Date(Date.now() - 2 * 86400000).toISOString();
+    const lead = { id: 5001, data: { id: 5001, campaign_id: 3, contact_name: 'Çağla', contact_surname: 'Öztürk', company_name: 'Şişli Örme A.Ş.', email: 'cagla@sisliorme.example', sector: 'Tekstil',
+      city: 'İstanbul', title: 'Operasyon Müdürü', status: 'replied', send_mode: 'gmail', sent_at: at, human_approved: true, ai_email_content: 'x',
+      reply: { text: 'Görüşelim.', received_at: at, category: 'interested', source: 'gmail' } } };
+    assert.equal((await c.post('/api/records/sync', { profile_id: 'main', leads: { upsert: [lead], remove: [] } })).status, 200);
+    await s.world('set', 'ai.assistant', [{ tools: [{ name: 'find_leads', input: {} }, { name: 'campaign_overview', input: {} }, { name: 'sending_status', input: {} }] },
+      { tools: [{ name: 'propose_deal', input: { person: 'l1', reason: 'Olumlu yanıt verdi.' } }] }, { text: 'Öneri hazır.' }]);
+    const made = await c.post('/api/assistant/chats', { profile_id: 'main', text: 'Çağla Öztürk için fırsat öner' });
+    assert.equal(made.status, 200, JSON.stringify(made.data));
+    const id = made.data.chat.id;
+    assert.equal(typeof id, 'number', 'BIGINT kimlik sayı olarak döner');
+    // Aynı anda iki adım: kilidi yalnızca biri alır (etkilenen satır sayısı Postgres'te de doğru okunmalı).
+    await s.world('set', 'ai.delay', 200);
+    const both = await Promise.all([c.post(`/api/assistant/chats/${id}/step`), c.post(`/api/assistant/chats/${id}/step`)]);
+    await s.world('set', 'ai.delay', 0);
+    assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
+    let chat = both.find((r) => r.status === 200).data.chat;
+    for (let i = 0; i < 6 && chat.status === 'running'; i++) chat = (await c.post(`/api/assistant/chats/${id}/step`)).data.chat;
+    assert.equal(chat.status, 'idle');
+    assert.deepEqual(await q('SELECT jsonb_typeof(state) AS kind, status, lock_until, profile_id FROM assistant_chats WHERE id = $1', [id]), [{ kind: 'object', status: 'idle', lock_until: null, profile_id: 'main' }]);
+    const answer = chat.turns[chat.turns.length - 1];
+    assert.deepEqual([answer.text, answer.error, answer.proposals.map((p) => [p.person, p.status]), answer.evidence.map((e) => e.tool)],
+      ['Öneri hazır.', null, [['l1', 'pending']], ['find_leads', 'campaign_overview', 'sending_status']]);
+    assert.deepEqual([chat.refs.l1.name, chat.refs.l1.lead_id, chat.turns[0].text, chat.turns[0].masked[0].text], ['Çağla Öztürk', 5001, 'Çağla Öztürk için fırsat öner', 'Çağla Öztürk']);
+    assert.ok(Object.values(chat.refs).some((r) => r.email === SENDER), 'gönderim kutusu koduyla gelir');
+    assert.equal(JSON.stringify((await s.world('get', 'ai.calls')).filter((x) => x.kind === 'assistant')).includes('Çağla'), false, 'ad modele gitmez');
+    // Öneri kararı: önce üstlenilir, sonra sonucu yazılır. Aynı anda gelen iki üstlenmeden yalnızca biri yazılır
+    // (ikisi de öneriyi "bekliyor" okur; ikincinin yazması zaman damgası tutmadığı için reddedilir).
+    const decide = (outcome) => c.post(`/api/assistant/chats/${id}/proposals/p1`, { outcome });
+    const claims = await Promise.all([decide('confirming'), decide('confirming')]);
+    assert.deepEqual(claims.map((r) => r.status).sort(), [200, 409]);
+    assert.deepEqual([(await decide('confirming')).status, (await decide('opened')).status, (await decide('failed')).status], [409, 200, 409]);
+    const list = (await c.get('/api/assistant/chats?profile=main')).data;
+    assert.deepEqual([list.chats.length, list.chats[0].id, list.chats[0].turns[1].proposals[0].status, list.daily.used], [1, id, 'opened', 3]);
+  });
+
   it('veriler sıfırlanınca bekleyen takipler iptal olur; tam sıfırlama Gmail bağlantısını siler', async () => {
     await c.put('/api/state/reset_at', { value: new Date().toISOString() });
     assert.deepEqual(await q("SELECT COUNT(*)::int AS n FROM scheduled_sends WHERE status = 'scheduled'"), [{ n: 0 }]);
     assert.equal((await c.post('/api/admin/reset', { confirm: 'SIFIRLA' })).data.gmail_disconnected, 1);
     assert.deepEqual(await q('SELECT COUNT(*)::int AS n FROM oauth_tokens'), [{ n: 0 }]);
     assert.ok((await q('SELECT COUNT(*)::int AS n FROM interaction_history'))[0].n >= 3, 'geçmiş korunur');
+    assert.deepEqual(await q('SELECT COUNT(*)::int AS n FROM assistant_chats'), [{ n: 0 }], 'asistan sohbetleri silinir');
   });
 });

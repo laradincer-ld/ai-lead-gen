@@ -9,3 +9,9 @@ data/
 docs/
 *.db
 *.db-*
+# Kuruluma özel notlar ve çalışma için gerekmeyenler (demo servisleri herkese açıktır; imajda durmasınlar).
+CLAUDE.local.md
+CLAUDE.md
+linkedin-gorseller/
+test/
+.DS_Store

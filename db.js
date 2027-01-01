@@ -38,6 +38,10 @@ const SQLITE_SCHEMA = `
     id INTEGER PRIMARY KEY, profile_id TEXT NOT NULL, campaign_id INTEGER, goal TEXT NOT NULL, status TEXT NOT NULL,
     state TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, imported_at TEXT
   );
+  CREATE TABLE IF NOT EXISTS assistant_chats (
+    id INTEGER PRIMARY KEY, profile_id TEXT NOT NULL, campaign_id INTEGER, title TEXT NOT NULL, status TEXT NOT NULL,
+    state TEXT NOT NULL, lock_until TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS prospects (
     id INTEGER PRIMARY KEY AUTOINCREMENT, profile_id TEXT NOT NULL, data TEXT NOT NULL,
     verdict TEXT, reason TEXT, seconds INTEGER, decided_by TEXT, decided_at TEXT, created_at TEXT NOT NULL
@@ -116,6 +120,10 @@ const POSTGRES_SCHEMA = `
   CREATE TABLE IF NOT EXISTS agent_runs (
     id BIGINT PRIMARY KEY, profile_id TEXT NOT NULL, campaign_id BIGINT, goal TEXT NOT NULL, status TEXT NOT NULL,
     state JSONB NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, imported_at TEXT
+  );
+  CREATE TABLE IF NOT EXISTS assistant_chats (
+    id BIGINT PRIMARY KEY, profile_id TEXT NOT NULL, campaign_id BIGINT, title TEXT NOT NULL, status TEXT NOT NULL,
+    state JSONB NOT NULL, lock_until TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS prospects (
     id BIGSERIAL PRIMARY KEY, profile_id TEXT NOT NULL, data JSONB NOT NULL,

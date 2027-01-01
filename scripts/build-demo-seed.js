@@ -188,6 +188,90 @@ async function recordAgentRun(company, icp) {
   } finally { await s.stop(); }
 }
 
+// Asistanın örnek sohbeti (Asistan sayfasındaki hazır sorular). Demo model çağırmadığı için bu da bir canlandırmadır:
+// asistanın gerçek kodu çalışır (araçlar örnek veriyi okur, soru maskelenir, sayılar denetlenir, uygun olmayan fırsat
+// önerisi reddedilir), ama hangi aracın çağrılacağı ve yanıt metinleri aşağıda yazılıdır. Yanıtlardaki her sayı araç
+// sonucundan alınır: sunucunun sayı denetimi bir sayıyı doğrulayamazsa üretim durur.
+const num = (v) => String(v).replace('.', pick(',', '.'));
+const percent = (v) => pick(`%${num(v)}`, `${num(v)}%`);
+const SIM_NOTE = pick('**Not:** bu sayılar simülasyon gönderimlerinden gelir; gerçek bir kampanya sonucu değildir.',
+  '**Note:** these numbers come from simulated sends; they are not a real campaign result.');
+const GOAL_WORDS = (g) => pick({
+  reached: 'Hedefe ulaşıldı.', early: 'Çeyrek yeni başladı; tahmin için erken.', unknown: 'Hedef sayılamıyor.',
+  on_track: `Bu hızla çeyrek sonunda yaklaşık ${g.projected_at_quarter_end} bekleniyor: hedef tutuyor.`,
+  behind: `Bu hızla çeyrek sonunda yaklaşık ${g.projected_at_quarter_end} bekleniyor: hedefin gerisinde.`
+}, {
+  reached: 'The goal has been reached.', early: 'The quarter has just started; it is too early to project.', unknown: 'The goal cannot be counted.',
+  on_track: `At this pace about ${g.projected_at_quarter_end} are expected by the end of the quarter: on track.`,
+  behind: `At this pace about ${g.projected_at_quarter_end} are expected by the end of the quarter: behind the goal.`
+})[g.status];
+const ASSISTANT_SCRIPT = [
+  { tools: [['campaign_overview'], ['weekly_digest']],
+    answer: (e) => {
+      const o = e.campaign_overview, g = e.weekly_digest.goal;
+      const leads = o.funnel.find((x) => x.stage === 'leads').count;
+      return [pick(
+        `Kampanyada ${leads} lead var. ${o.sent} mail gönderildi, ${o.delivered} tanesi ulaştı; ${o.replied} yanıt geldi ve bunların ${o.positive} tanesi olumlu (ulaşan maillerde yanıt oranı ${percent(o.reply_rate_pct)}). ${o.waiting_approval} mail onay bekliyor.`,
+        `The campaign has ${leads} leads. ${o.sent} emails were sent and ${o.delivered} were delivered; ${o.replied} replies came in, ${o.positive} of them positive (a reply rate of ${percent(o.reply_rate_pct)} on delivered emails). ${o.waiting_approval} emails are awaiting approval.`),
+      pick(`Çeyrek hedefi ${g.target} olumlu yanıt; şu an ${g.actual} (hedefe oran ${percent(g.pct)}). ${GOAL_WORDS(g)}`,
+        `The quarterly goal is ${g.target} positive replies; right now there are ${g.actual} (${percent(g.pct)} of the goal). ${GOAL_WORDS(g)}`),
+      SIM_NOTE].join('\n\n');
+    } },
+  { tools: [['call_list', { limit: 5 }]],
+    answer: (e) => {
+      const c = e.call_list;
+      const rows = c.rows.map((x) => `- [[${x.person}]] ([[${x.company}]])`);
+      return [pick(`Arama listesinde ${c.to_call} kişi var: mail dizisi bitmiş ve yanıt vermemiş kişiler. Günü gelen geri arama ${c.callbacks_due ? `${c.callbacks_due} tane` : 'yok'}. İlk sıradakiler:`,
+        `There are ${c.to_call} contacts on the call list: people whose email sequence has ended without a reply. ${c.callbacks_due ? `${c.callbacks_due} callbacks are due` : 'No callbacks are due'}. First in line:`),
+      rows.join('\n'),
+      c.rows.some((x) => x.has_phone) ? '' : pick('Bu kişilerin telefon numarası kayıtlı değil; numarayı Arama Listesi kartından girebilirsiniz.',
+        'These contacts have no phone number on file; you can enter it on the Call List card.'),
+      pick('**Not:** gönderimler simülasyon olduğu için takipler hiç gönderilmedi; simülasyonda gönderilmiş her yanıtsız kişi listeye girer.',
+        '**Note:** because the sends are simulated, no follow-ups were actually sent; in simulation every contact who was sent an email and did not reply is listed.')].filter(Boolean).join('\n\n');
+    } },
+  { tools: [['list_replies', { category: 'positive' }]],
+    then: (e) => [['propose_deal', { person: e.list_replies.rows[0].person, reason: pick('Olumlu yanıt verdi.', 'Replied positively.') }]],
+    answer: (e) => pick(
+      `Fırsat öneremiyorum. Olumlu yanıt veren ${e.list_replies.total} kişinin gönderimleri simülasyon ve bu demoda CRM bağlı değil; uygulama gerçek olmayan veriyle CRM'de fırsat açılmasına izin vermiyor. Denediğim öneriyi uygulama reddetti (hemen aşağıda görünüyor).\n\nGerçek kurulumda her kişi için bu ekranda bir öneri kartı çıkar; fırsatı ancak siz karttaki düğmeye basarsanız uygulama açar.`,
+      `I cannot propose deals. The sends to the ${e.list_replies.total} contacts who replied positively are simulated and no CRM is connected in this demo; the app does not allow a deal to be opened in the CRM from data that is not real. The app refused the proposal I tried (shown just below).\n\nIn a real setup a proposal card appears on this screen for each contact; the app opens the deal only if you press the button on the card.`) }
+];
+
+async function recordAssistantChat(tables, campaignId, questions) {
+  const s = await startServer({ env: { ANTHROPIC_API_KEY: 'yalnizca-sahte-servis' } });
+  try {
+    const db = s.db();
+    for (const table of ['app_state', 'campaigns', 'leads', 'interaction_history']) {
+      for (const row of tables[table]) {
+        const cols = Object.keys(row).filter((c) => /^[a-z_]+$/.test(c));
+        db.prepare(`INSERT ${table === 'app_state' ? 'OR REPLACE ' : ''}INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).run(...cols.map((c) => row[c]));
+      }
+    }
+    const c = s.client();
+    const ok = (r, what) => { if (r.status !== 200) throw new Error(`Asistan kaydı (${what}): ${r.status} ${JSON.stringify(r.data).slice(0, 300)}`); return r.data.chat; };
+    const call = (list) => ({ tools: list.map(([name, input]) => ({ name, input: input || {} })) });
+    let chat = null;
+    const step = async (turn) => { await s.world('set', 'ai.assistant', [turn]); chat = ok(await c.post(`/api/assistant/chats/${chat.id}/step`), 'adım'); };
+    const evidence = () => Object.fromEntries(JSON.parse(db.prepare('SELECT state FROM assistant_chats WHERE id = ?').get(chat.id).state).q.evidence.map((x) => [x.tool, x.result]));
+    for (const [i, q] of ASSISTANT_SCRIPT.entries()) {
+      chat = ok(chat ? await c.post(`/api/assistant/chats/${chat.id}/message`, { text: questions[i] })
+        : await c.post('/api/assistant/chats', { profile_id: 'main', campaign_id: campaignId, text: questions[i] }), 'soru');
+      await step(call(q.tools));
+      if (q.then) await step(call(q.then(evidence())));
+      await step({ text: q.answer(evidence()) });
+      const turn = chat.turns[chat.turns.length - 1];
+      if (chat.status !== 'idle' || turn.role !== 'assistant' || turn.error || !turn.text || !turn.sim || turn.proposals.length) {
+        throw new Error(`Asistan kaydı beklenen gibi bitmedi (soru ${i + 1}): ${JSON.stringify({ ...turn, evidence: undefined }).slice(0, 600)}`);
+      }
+    }
+    const answers = chat.turns.filter((t) => t.role === 'assistant');
+    const rejected = answers[answers.length - 1].rejected;
+    if (chat.turns.length !== 2 * ASSISTANT_SCRIPT.length || rejected.length !== 1 || rejected[0].why !== 'simulated') throw new Error(`Asistan kaydı: beklenen ret yok ${JSON.stringify(rejected)}`);
+    const hidden = chat.turns.filter((t) => t.role === 'user' && t.masked.length).map((t) => `${t.text} → ${JSON.stringify(t.masked)}`);
+    if (hidden.length) throw new Error(`Asistan kaydı: hazır sorularda gizlenecek ad olmamalı: ${hidden.join(' | ')}`);
+    return db.prepare('SELECT * FROM assistant_chats WHERE id = ?').all(chat.id).map((r) => ({ ...r }));
+  } finally { await s.stop(); }
+}
+
 (async () => {
   const s = await startServer();
   try {
@@ -262,6 +346,11 @@ async function recordAgentRun(company, icp) {
     // Ajan çalıştırması ayrı bir sunucuda kaydedilir (orada sahte model açıktır; buradaki mailler şablonla kalsın diye).
     const campaign = ui.store.getCampaigns()[0];
     out.agent_runs = (await recordAgentRun(COMPANY, campaign.icp)).map((r) => ({ ...r, campaign_id: campaign.id }));
+    // Asistanın hazır soruları arayüzdeki listeden alınır (İngilizce veride sözlükteki karşılıklarıyla sorulur).
+    const dict = require('../public/i18n-en.js');
+    const questions = app.ASSISTANT_STARTERS.map((q) => { const t = LANG === 'en' ? dict[q] : q; if (!t) throw new Error(`Hazır sorunun çevirisi yok: ${q}`); return t; });
+    if (questions.length !== ASSISTANT_SCRIPT.length) throw new Error('Hazır soru sayısı ile kayıtlı yanıt sayısı tutmuyor');
+    out.assistant_chats = await recordAssistantChat(out, campaign.id, questions);
     const file = demo.seedFile(LANG);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, `${JSON.stringify(out, null, 1)}\n`);

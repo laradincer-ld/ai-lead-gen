@@ -675,6 +675,54 @@ async function sendTracked({ sender, to, cc, subject, body, fromName, leadId, pr
 
 const META_FIELDS = ['company_key', 'company_name', 'company_domain', 'campaign_id', 'campaign_name', 'contact_key', 'contact_name', 'contact_title', 'contact_email', 'scenario', 'rep'];
 
+// İnsan onayı sunucu kuralıdır: ilk mail ve takipleri yalnızca sunucudaki lead kaydında onaylanmış (human_approved) metinle,
+// o kaydın adresine gider. Tarayıcı onayı kayda yazar; onaysız ya da kayıttakinden farklı metinle gelen istek reddedilir.
+// Gövdenin sonuna yalnızca alt bilgi (gönderen kimliği ve ret metni) eklenebilir: onaylı metnin ardından en çok bu kadar karakter.
+// Onaylı metnin arkasına yalnızca alt bilgi eklenebilir (tarayıcıda app.js → emailFooter): ayırıcı, Şirket Profili'ndeki
+// gönderen kimliği, varsa sicil satırı ve ret metni. Serbest metin eklenemez. Gövde ret metnini zaten taşıyorsa ek yoktur.
+// Boşluk ve satır farkı önemsenmez. Tarayıcıdaki profil eskiyse (başka pencerede değişmişse) alt bilgi tutmaz ve mail
+// reddedilir; sayfa yenilenince düzelir.
+const squash = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+function footerOnly(extra, company) {
+  const t = String(extra || '').trim();
+  if (!t) return true;
+  const out = String(optout.textFor(company)).replace(/\r\n/g, '\n').trim();
+  if (!t.startsWith('—\n') || !t.endsWith(out)) return false;
+  const mid = squash(t.slice(1, t.length - out.length));
+  if (!mid) return true;
+  const identity = squash([company.legal_name || company.name, company.address, company.phone, company.website].filter(Boolean).join(' · '));
+  if (!identity || !mid.startsWith(identity)) return false;
+  const rest = mid.slice(identity.length).trim();
+  if (!rest) return true;
+  const reg = squash(company.registry_no);
+  // Sicil satırı: kısa bir etiket ("MERSİS / VKN:", İngilizce mailde karşılığı) ve profildeki numara.
+  return Boolean(reg) && rest.endsWith(reg) && /^[\p{L} /.]{1,40}:\s*$/u.test(rest.slice(0, rest.length - reg.length));
+}
+const sameText = (sent, approved, company) => {
+  const a = String(approved || '').replace(/\r\n/g, '\n').trimEnd(), s = String(sent || '').replace(/\r\n/g, '\n');
+  return Boolean(a) && s.startsWith(a) && footerOnly(s.slice(a.length), company);
+};
+async function approvalProblem(profile, leadId, { to, subject, body, steps }, company) {
+  const none = { status: 403, code: 'NOT_APPROVED', error: 'Bu mail onaylanmamış; gönderilmedi. Maili E-posta Kampanyası sayfasında onaylayın.' };
+  if (!validId(leadId)) return none;
+  const [row] = await db.all('SELECT data FROM leads WHERE id = ? AND profile_id = ?', [Number(leadId), profile]);
+  const lead = row && db.parseJson(row.data);
+  if (!lead || lead.human_approved !== true) return none;
+  const differs = { status: 409, code: 'APPROVAL_MISMATCH', error: 'Gönderilmek istenen mail onaylanan mailden farklı; gönderilmedi. Sayfayı yenileyip maili yeniden onaylayın.' };
+  if (String(lead.email || '').toLowerCase().trim() !== String(to).toLowerCase().trim()) return differs;
+  if (String(lead.ai_email_subject || '').trim() !== String(subject).trim() || !sameText(body, lead.ai_email_content, company)) return differs;
+  // Takipler: her adım onaylanan bir takiple aynı metni, konuyu ve günü taşır; onaylanan bir takip yalnızca bir kez zamanlanır.
+  const approved = lead.followups_enabled === false ? [] : (Array.isArray(lead.followups) ? lead.followups : []).filter((a) => a && typeof a === 'object');
+  const title = (f, first) => String(f.subject || `Re: ${first}`).trim();
+  const used = new Set();
+  for (const f of steps) {
+    const i = approved.findIndex((a, k) => !used.has(k) && sameText(f.body, a.body, company) && title(a, lead.ai_email_subject) === title(f, subject) && Number(a.day) === Number(f.day));
+    if (i < 0) return differs;
+    used.add(i);
+  }
+  return null;
+}
+
 app.post('/api/gmail/send', wrap(async (req, res) => {
   if (!(await gmailUser(req))) return res.status(400).json({ error: "Gmail bağlı değil. Kenar çubuğundan \"Gmail'i bağla\" ile bağlayın.", code: 'GMAIL_NOT_CONNECTED' });
   const { to, subject, body, sender_name, lead_id, profile_id, followups, meta, attachments } = req.body || {};
@@ -695,6 +743,9 @@ app.post('/api/gmail/send', wrap(async (req, res) => {
   if ((await suppressionList(profile)).some((s) => s.email === String(to).toLowerCase().trim())) {
     return res.status(409).json({ error: `${to} listeden çıkmak istedi; bu adrese mail gönderilmez`, code: 'SUPPRESSED' });
   }
+
+  const unapproved = await approvalProblem(profile, lead_id, { to, subject, body, steps }, company);
+  if (unapproved) return res.status(unapproved.status).json({ error: unapproved.error, code: unapproved.code });
 
   // Ekler gönderimden önce doğrulanır: ilk mailin ya da bir takibin eki eksikse hiçbir şey gönderilmez.
   await loadAttachments(profile, attachments);
@@ -1102,7 +1153,7 @@ app.get('/api/sequences', wrap(async (req, res) => {
   const since = new Date(Date.now() - 3 * 3600000).toISOString(); // tek seferlik aksama uyarı vermez
   // Limit ya da fren yüzünden bekleyenler burada sayılmaz: kutunun durumu E-posta Kampanyası sayfasında zaten görünür.
   const stuck = waiting.filter((w) => linked.has(w.sender) && w.held_at && w.held_at <= since && w.reason !== sequences.HOLD.limit);
-  const alert = { disconnected: [...new Set(off.map((w) => w.sender))], disconnected_count: off.length, stuck_count: stuck.length, stuck_reason: stuck.length ? stuck[0].reason : null, hold_days: sequences.HOLD_DAYS };
+  const alert = { disconnected: [...new Set(off.map((w) => w.sender))], disconnected_count: off.length, stuck_count: stuck.length, stuck_reason: stuck.length ? stuck[0].reason : null, hold_days: sequences.HOLD_DAYS, window_open: seq.inSendWindow() };
   res.json({ alert, steps: rows.map((r) => ({ ...r, lead_id: Number(r.lead_id), step: Number(r.step) })), in_window: seq.inSendWindow(), cron: Boolean(process.env.CRON_SECRET) });
 }));
 

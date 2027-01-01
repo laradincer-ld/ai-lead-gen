@@ -156,6 +156,29 @@ function stripQuoted(text) {
 
 const isBounce = (from) => /mailer-daemon|postmaster|mail delivery/i.test(from);
 
+// Posta sunucusu bildirimi her zaman kalıcı hata değildir: "gecikti, yeniden denenecek" bildirimi de aynı gönderenden gelir.
+// Onu bounce saymak diziyi iptal eder ve gönderim frenine yazılırdı; yanıt saymak da takibi durdururdu. Gecikme bildirimi
+// atlanır; mail sonunda ulaşmazsa kalıcı hata bildirimi ayrıca gelir. Önce makinece okunan durum satırına (RFC 3464
+// "Action:") bakılır, yoksa konuya, en son gövdedeki belirli bildirim kalıplarına. Gövdede "delay", "gecik" gibi genel
+// sözcükler aranmaz: bildirim bizim mailimizi alıntılar ve o metin bu sözcükleri taşıyabilir (gerçek bir geri dönüş
+// gecikme sanılırsa ölü adrese takip gider). Emin olunamayan bildirim eskisi gibi bounce sayılır.
+function allText(payload) {
+  const out = [];
+  (function walk(p) {
+    if (!p) return;
+    if (p.body && p.body.data) out.push(Buffer.from(p.body.data, 'base64url').toString('utf8'));
+    (p.parts || []).forEach(walk);
+  })(payload);
+  return out.join('\n');
+}
+function isDelayNotice(subject, text) {
+  const action = (String(text).match(/^[ \t]*Action:[ \t]*([a-z]+)/im) || [])[1];
+  if (action) return /^delayed$/i.test(action);
+  if (/fail|undeliver|not delivered|couldn'?t be delivered|returned|not found|blocked|rejected|başarısız|iletilemedi|teslim edilemedi|teslim edilmedi|ulaştırılamadı|bulunamadı|engellendi/i.test(subject)) return false;
+  if (/\bdelay(ed)?\b|still being retried|gecik/i.test(subject)) return true;
+  return /temporary problem delivering|will retry for|will be retried|still being retried|delivery is delayed to these recipients/i.test(text);
+}
+
 // Verilen konuşmalarda gönderdiğimiz mailden sonra gelen ve bizden olmayan mesajlar.
 // Her biri { lead_id, thread_id, message_id, from, received_at, text, bounce } olarak döner.
 // Konuşmaların hepsi okunur (aynı anda en çok READ_PARALLEL tanesi). Okunamayan konuşma diğerlerini durdurmaz, `onFail(t, e)`
@@ -192,6 +215,7 @@ async function threadReplies(email, t) {
   for (const m of msgs.slice(sentIdx + 1)) {
     const from = header(m, 'From');
     if ((m.labelIds || []).includes('SENT') || from.toLowerCase().includes(email)) continue;
+    if (isBounce(from) && isDelayNotice(header(m, 'Subject'), allText(m.payload) || m.snippet || '')) continue;
     out.push({
       lead_id: t.lead_id, thread_id: t.thread_id, message_id: m.id, from, recipients: `${header(m, 'To')}, ${header(m, 'Cc')}`,
       received_at: new Date(Number(m.internalDate)).toISOString(),
@@ -239,4 +263,4 @@ async function optOutRequests(email, days = 180) {
   return out;
 }
 
-module.exports = { send, messageIdHeader, repliesForThreads, ownMessages, optOutRequests, isDisconnected, isTransient, OPT_OUT_SUBJECT, OPT_OUT_SUBJECT_EN, EMAIL_RE };
+module.exports = { send, messageIdHeader, isDelayNotice, repliesForThreads, ownMessages, optOutRequests, isDisconnected, isTransient, OPT_OUT_SUBJECT, OPT_OUT_SUBJECT_EN, EMAIL_RE };

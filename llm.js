@@ -539,26 +539,43 @@ Alanlar: company (şirket adı), domain (şirket web sitesi ya da alan adı), fi
   return { mapping, model: usedModel };
 }
 
-// SDK hatalarını kullanıcıya gösterilecek Türkçe mesaja ve HTTP durumuna çevirir.
+// API'nin hata için söylediği. SDK'nın hata metni durum kodu ile ham JSON gövdesidir ('400 {"type":"error",…}');
+// ekrana gövdenin içindeki okunur ileti çıkar. Gövde çözülememişse (bağlantı hatası, HTML yanıt) SDK'nın metni
+// kısaltılarak kullanılır. Ayrıntı için çağıran taraf hatayı sunucu kaydına yazar.
+function apiSaid(e) {
+  const body = e && e.error && typeof e.error === 'object' ? e.error : null;
+  const inner = body && body.error && typeof body.error === 'object' ? body.error : body;
+  const said = inner && typeof inner.message === 'string' && inner.message.trim() ? inner.message : (e && typeof e.message === 'string' ? e.message : '');
+  return { type: inner && typeof inner.type === 'string' ? inner.type : '', text: said.replace(/\s+/g, ' ').trim().slice(0, 300) };
+}
+
+// SDK hatalarını kullanıcıya gösterilecek Türkçe mesaja ve HTTP durumuna çevirir. Sık görülen iki durum (kredinin
+// bitmesi, API'nin yoğunluğu) kullanıcının diliyle anlatılır; öbürlerinde API'nin kendi cümlesi iletiye eklenir.
 function describeError(e) {
   const google = provider() !== 'anthropic';
+  const said = apiSaid(e);
   if (e && e.provider === 'gemini') {
-    if (e.status === 401 || e.status === 403) return { status: 400, error: `Google Cloud kimliği Gemini'ye erişemiyor (${e.status}): ${e.message}` };
-    if (e.status === 404) return { status: 400, error: `Gemini modeli ya da proje bulunamadı (GEMINI_MODEL, GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_LOCATION): ${e.message}` };
+    if (e.status === 401 || e.status === 403) return { status: 400, error: `Google Cloud kimliği Gemini'ye erişemiyor (${e.status}): ${said.text}` };
+    if (e.status === 404) return { status: 400, error: `Gemini modeli ya da proje bulunamadı (GEMINI_MODEL, GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_LOCATION): ${said.text}` };
     if (e.status === 429) return { status: 429, error: 'Gemini kota ya da hız sınırına ulaşıldı, biraz sonra tekrar deneyin' };
-    if (e.status === 400) return { status: 400, error: `Gemini isteği reddetti: ${e.message}` };
-    return { status: 502, error: `Gemini hatası (${e.status || 'bağlantı'}): ${e.message}` };
+    if (e.status === 400) return { status: 400, error: `Gemini isteği reddetti: ${said.text}` };
+    return { status: 502, error: `Gemini hatası (${e.status || 'bağlantı'}): ${said.text}` };
   }
   if (e instanceof Anthropic.AuthenticationError) return { status: 400, error: google ? 'Google Cloud kimliği geçersiz ya da süresi dolmuş' : 'ANTHROPIC_API_KEY geçersiz' };
   if (e instanceof Anthropic.PermissionDeniedError) return { status: 400, error: google ? 'Google Cloud kimliğinin bu projede Claude modeline erişimi yok (model Vertex AI\'da etkinleştirilmiş mi?)' : 'Bu API anahtarının modele erişimi yok' };
-  if (e instanceof Anthropic.NotFoundError && google) return { status: 400, error: `Claude modeli bu projede ya da bölgede bulunamadı (ANTHROPIC_MODEL, GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_LOCATION): ${e.message}` };
+  if (e instanceof Anthropic.NotFoundError && google) return { status: 400, error: `Claude modeli bu projede ya da bölgede bulunamadı (ANTHROPIC_MODEL, GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_LOCATION): ${said.text}` };
   // Vertex AI'da yeni bir projede Claude için kota sıfır gelir; hata hız sınırı gibi görünür ama beklemekle geçmez.
   if (e instanceof Anthropic.RateLimitError && google && /quota/i.test(String(e.message))) {
     return { status: 429, error: 'Vertex AI\'da bu Claude modeli için kota yok ya da doldu. Google Cloud konsolunda modeli Model Garden\'dan etkinleştirin ve kota isteyin (Kotalar sayfası).' };
   }
   if (e instanceof Anthropic.RateLimitError) return { status: 429, error: 'Claude API hız sınırına ulaşıldı, biraz sonra tekrar deneyin' };
-  if (e instanceof Anthropic.BadRequestError) return { status: 400, error: `Claude API isteği reddetti: ${e.message}` };
-  if (e instanceof Anthropic.APIError) return { status: 502, error: `Claude API hatası (${e.status || 'bağlantı'}): ${e.message}` };
+  if (e instanceof Anthropic.APIError) {
+    // Kredi bitince API isteği 400 ile reddeder; yoğunken 529 ("overloaded_error") döner. Durum kodları değişmez.
+    if (/credit balance is too low/i.test(said.text)) return { status: 400, error: 'Claude API kredisi yetersiz; Anthropic Console\'dan kredi yükleyin' };
+    if (said.type === 'overloaded_error' || e.status === 529) return { status: 502, error: 'Claude API şu an yoğun; biraz sonra yeniden deneyin' };
+    if (e instanceof Anthropic.BadRequestError) return { status: 400, error: `Claude API isteği reddetti: ${said.text}` };
+    return { status: 502, error: `Claude API hatası (${e.status || 'bağlantı'}): ${said.text}` };
+  }
   return { status: e.status || 500, error: e.message || 'Mail üretilemedi' };
 }
 

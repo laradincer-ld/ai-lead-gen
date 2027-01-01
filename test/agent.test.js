@@ -199,7 +199,7 @@ describe('kampanya ajanı: bütçe ve hata yolları', () => {
     let id = (await start(c)).data.run.id;
     let run = (await c.post(`/api/agent/runs/${id}/step`)).data.run;
     assert.equal(run.status, 'failed');
-    assert.ok(run.error);
+    assert.equal(run.error, 'Claude API isteği reddetti: geçersiz istek', 'API\'nin ham gövdesi değil, içindeki ileti');
     await s.world('set', 'ai.agent', [{ stop_reason: 'refusal' }]);
     id = (await start(c)).data.run.id;
     run = (await c.post(`/api/agent/runs/${id}/step`)).data.run;

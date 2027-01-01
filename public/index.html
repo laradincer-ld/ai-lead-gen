@@ -3,7 +3,16 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AI Lead Gen - POC</title>
+<title>AI Lead Gen</title>
+<!-- Bağlantı önizlemesi için (mesajlaşma uygulamaları bu etiketleri okur). Dışarıya dönük metin İngilizcedir;
+     resim ya da dış adres yoktur. Sekme başlığını açılışta app.js şirket adıyla yeniden yazar. -->
+<meta name="description" content="A B2B outbound sales app: find leads, draft personalised emails for human approval, send follow-ups and route replies to the right rep.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="AI Lead Gen">
+<meta property="og:description" content="A B2B outbound sales app: find leads, draft personalised emails for human approval, send follow-ups and route replies to the right rep.">
+<meta name="theme-color" content="#1a73e8">
+<link rel="icon" href="favicon.ico" sizes="32x32">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
@@ -1067,6 +1076,22 @@
 <script src="rules.js"></script>
 <script src="profiles.js"></script>
 <script src="app.js"></script>
+<script>
+// Dar ekranda menü yatay kayan bir şerittir: sayfa değişince (rehberli tur da sayfa değiştirir) seçili öğe
+// şeridin görünen yerine kaydırılır. Geniş ekranda şerit kaymadığı için hiçbir şey yapmaz.
+(function () {
+  var nav = document.querySelector('.sidebar-nav');
+  if (!nav || !window.MutationObserver) return;
+  var show = function () {
+    var a = nav.querySelector('.nav-item.active');
+    if (!a || nav.scrollWidth <= nav.clientWidth) return;
+    var left = a.getBoundingClientRect().left - nav.getBoundingClientRect().left + nav.scrollLeft - (nav.clientWidth - a.offsetWidth) / 2;
+    if (nav.scrollTo) nav.scrollTo({ left: Math.max(0, left), behavior: 'smooth' }); else nav.scrollLeft = Math.max(0, left);
+  };
+  new MutationObserver(show).observe(nav, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  show();
+})();
+</script>
 <div id="tour-panel" class="tour-panel hidden" role="dialog" aria-label="Rehberli tur">
   <div class="tour-count" id="tour-count"></div>
   <h4 id="tour-title"></h4>

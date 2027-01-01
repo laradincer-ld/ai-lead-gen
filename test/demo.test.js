@@ -131,6 +131,15 @@ describe('demo modu (tarayıcı)', () => {
     assert.match(ui.element('persist-status').textContent, /^Demo:/);
   });
 
+  it('ICP formu boş gelmez: turun ICP adımı örnek kampanyanın hedefini gösterir', () => {
+    // Örnek veride genel ICP kayıtlı değildi; form varsayılanlarla (sektör ve unvan boş) açılıyordu.
+    const icp = ui.store.getICP(), campaign = ui.store.getCampaigns()[0];
+    assert.deepEqual([icp.sector, icp.target_titles, icp.location, icp.pain_points], [campaign.icp.sector, campaign.icp.target_titles, campaign.icp.location, campaign.icp.pain_points]);
+    ui.app.navigate('icp');
+    assert.deepEqual([ui.element('icp-sector').value, ui.element('icp-titles').value], ['tekstil, e-ticaret, lojistik', 'Operasyon Müdürü']);
+    assert.match(ui.element('icp-pain').value, /stok sayım farkları/);
+  });
+
   it('ziyaretçinin değişiklikleri tarayıcıda kalır, sunucuya yazılmaz', async () => {
     const before = JSON.stringify(await serverLeads());
     const all = ui.store.getLeads();

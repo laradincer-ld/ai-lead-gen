@@ -287,6 +287,7 @@ async function recordAssistantChat(tables, campaignId, questions) {
 
     // Lead bulma → çakışma kontrolü → mail üretimi → onay → gönderim → yanıtlar.
     ui.store.saveExistingCustomers([{ company_name: 'Mega Ambalaj', domain: '' }]);
+    ui.store.saveICP(CAMPAIGN.icp); // arayüzdeki akış gibi: ICP formu (ve turun ICP adımı) kampanyanın hedefiyle dolu gelir
     app._addCampaign(CAMPAIGN.name, CAMPAIGN.icp);
     app.generateSampleLeads();
     {

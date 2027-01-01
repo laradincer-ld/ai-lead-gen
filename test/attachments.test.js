@@ -153,6 +153,7 @@ describe('ek dosyalar (arayüz)', () => {
   before(async () => {
     s = await startServer({ auth: true, env: { ANTHROPIC_API_KEY: 'sahte-anahtar' } });
     c = await signedIn(s, SENDER, { ...COMPANY, sender_name: 'Çağrı Öztürk' });
+    c.autoApprove = false; // tarayıcı akışı onayı sunucuya kendisi yazar; yardımcı karışmaz
     ui = loadClient({ request: c });
     await ui.store.sync();
     ui.app.init();

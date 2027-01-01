@@ -292,6 +292,6 @@ describe('Claude çalışmazsa şablona düşüş kullanıcıdan gizlenmez', () 
     const last = ui.toasts[ui.toasts.length - 1];
     assert.equal(last.type, 'error');
     assert.match(last.msg, /AI hatası nedeniyle şablonla üretildi; metinleri göndermeden önce gözden geçirin/);
-    assert.match(last.msg, /credit balance is too low/);
+    assert.match(last.msg, /Hata: Claude API kredisi yetersiz; Anthropic Console'dan kredi yükleyin$/, 'API\'nin ham gövdesi değil, okunur ileti');
   });
 });

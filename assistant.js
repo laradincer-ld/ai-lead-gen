@@ -90,29 +90,12 @@ const MESSAGES = {
   truncated: 'Model yanıtı yarıda kesildi; soruyu daraltıp yeniden sorun',
   empty_answer: 'Model yanıt yazmadı; soruyu başka sözcüklerle yeniden sorun',
   model: 'Model yanıt vermedi: {0}',
-  model_credit: 'Claude API kredisi yetersiz; Anthropic Console\'dan kredi yükleyin',
-  model_busy: 'Claude API şu an yoğun; biraz sonra yeniden sorun',
   proposal_gone: 'Öneri bulunamadı ya da daha önce karara bağlandı',
   bad_outcome: 'Geçersiz karar'
 };
 const msg = (key, ...args) => MESSAGES[key].replace(/\{(\d)\}/g, (_, i) => String(args[Number(i)]));
 
 const str = (v, n = 300) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
-// Model hatasının ekrana çıkan metni. llm.describeError iletiye SDK'nın hata metnini olduğu gibi ekler; o metin durum
-// kodu ve API'nin ham JSON gövdesidir ('400 {"type":"error",…}'). Burada gövdenin içindeki okunur ileti kullanılır;
-// sık görülen iki durum (kredinin bitmesi, API'nin yoğunluğu) kullanıcının diliyle anlatılır.
-// d: llm.describeError(e) sonucu.
-function modelError(e, d) {
-  const body = e && e.error && typeof e.error === 'object' ? e.error : null;
-  const inner = body && body.error && typeof body.error === 'object' ? body.error : body;
-  const said = str(inner && typeof inner.message === 'string' ? inner.message : '', 200);
-  const raw = e && typeof e.message === 'string' ? e.message : '';
-  let text = d.error;
-  if (/credit balance is too low/i.test(said)) text = msg('model_credit');
-  else if ((inner && inner.type === 'overloaded_error') || (e && e.status === 529)) text = msg('model_busy');
-  else if (body && raw && text.includes(raw)) text = text.replace(raw, () => said).replace(/[:\s]+$/, '');
-  return { status: d.status, said: said || raw, error: msg('model', str(text, 300)) };
-}
 const EMAIL_SHAPE = /[^\s<>()[\],;]+@[^\s<>()[\],;]+\.[^\s<>()[\],;]+/g;
 const PHONE_SHAPE = /\+?\d[\d\s().-]{8,}\d/g;
 const DATE_SHAPE = /\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}[./]\d{4})(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?\b/g;
@@ -693,11 +676,12 @@ function install(app, deps) {
       response = await llm.agentTurn({ system: q.system || systemPrompt(company, chat, Date.now()), messages: chat.messages, tools: TOOLS, maxTokens: 3000,
         toolChoice: last ? { type: 'none' } : null, unsupported: msg('unsupported') });
     } catch (e) {
-      const d = modelError(e, llm.describeError(e));
-      // Ekrana kısa ileti düşer; ayrıntı burada kalır (istek gövdesi yazılmaz).
+      // Ekrana API'nin ham gövdesi değil okunur ileti çıkar (llm.describeError; kredi ve yoğunluk kullanıcının diliyle).
+      // Ayrıntı burada kalır; istek gövdesi yazılmaz.
+      const d = llm.describeError(e);
       if (d.status >= 500) console.error('Asistan:', e);
-      else console.error(`Asistan: model isteği yanıtsız kaldı (${d.status}): ${str(d.said, 300)}`);
-      return finish(chat, '', d.error);
+      else console.error(`Asistan: model isteği yanıtsız kaldı (${d.status}): ${str(d.error, 300)}`);
+      return finish(chat, '', msg('model', str(d.error, 300)));
     }
     await db.run('INSERT INTO ai_usage (kind, model, created_at) VALUES (?, ?, ?)', ['assistant', response.model || null, new Date().toISOString()]);
     const t = response.tokens || {};

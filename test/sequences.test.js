@@ -111,6 +111,63 @@ describe('takip dizileri', () => {
     assert.equal((await c.post('/api/gmail/send', lead(5))).status, 409, 'aynı kişiye yeni mail de gitmez');
   });
 
+  it('tek başına "yazmayın" ret talebi sayılmaz: başka adrese yönlendiren ilgili yanıt listeden çıkarmaz', async () => {
+    const r = await send(51);
+    await reply(r.thread_id, 51, 'Merhaba, ofis adresine yazmayın, cep telefonumdan ulaşın; görüşmek isterim.');
+    await tick();
+    const row = db.prepare('SELECT category FROM inbox WHERE thread_id = ?').get(r.thread_id);
+    assert.notEqual(row.category, 'unsubscribe');
+    assert.equal(history('d:firma51.example').some((h) => h.event_type === 'opt_out'), false);
+    const r2 = await send(52);
+    await reply(r2.thread_id, 52, 'Lütfen artık yazmayın.');
+    await tick();
+    assert.equal(db.prepare('SELECT category FROM inbox WHERE thread_id = ?').get(r2.thread_id).category, 'unsubscribe');
+    // Sunucunun kuralı ile tarayıcıyla ortak kural (rules.js) aynı cümlelerde aynı kararı verir.
+    const { UNSUBSCRIBE_RE } = require('../sequences');
+    const rules = require('../public/rules.js');
+    const both = (t) => [UNSUBSCRIBE_RE.test(t), rules.classifyReply(t).category === 'unsubscribe'];
+    for (const t of ['Bir daha bana mail yazmayın.', 'Lütfen bana bir daha mail atmayın', 'Bize e-posta göndermeyin.', 'Bana mail yazmayın lütfen', 'bir daha bize yazmayın',
+      'Artık yazmayın', 'Beni listeden çıkarın', 'Bir daha mail istemiyorum', 'Bize mail göndermeyin']) assert.deepEqual(both(t), [true, true], t);
+    for (const t of ['Ofis numarasına yazmayın, cep telefonuma yazın.', 'Lütfen ofis adresine yazmayın, cebimden arayın', 'Artık bu adrese yazmayın, yeni adresim şu: yeni@firma.example',
+      'Bana ofis adresinden yazmayın, görüşmek isterim', 'Teklifi bu hafta yazmayın, haftaya konuşalım']) assert.deepEqual(both(t), [false, false], t);
+  });
+
+  it('posta sunucusunun "gecikti" bildirimi bounce ya da yanıt sayılmaz; kalıcı hata bildirimi bounce olur', async () => {
+    const r = await send(53);
+    const daemon = 'Mail Delivery Subsystem <mailer-daemon@googlemail.com>';
+    await s.world('gmailIncoming', { account: SENDER, threadId: r.thread_id, from: daemon, subject: 'Delivery Status Notification (Delay)',
+      text: 'Delivery incomplete\n\nThere was a temporary problem delivering your message to kisi53@firma53.example. Gmail will retry for 46 more hours. You will be notified if the delivery fails permanently.' });
+    assert.equal((await tick()).replies, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM inbox WHERE thread_id = ?').get(r.thread_id).n, 0);
+    assert.deepEqual(steps(r.thread_id), ['1:scheduled', '2:scheduled'], 'gecikme bildirimi diziyi iptal etmez');
+    assert.equal(history('d:firma53.example').some((h) => h.event_type === 'email_bounced' || h.event_type === 'reply_received'), false);
+    await s.world('gmailIncoming', { account: SENDER, threadId: r.thread_id, from: daemon, subject: 'Delivery Status Notification (Failure)',
+      text: 'Address not found\n\nYour message wasn\'t delivered to kisi53@firma53.example because the address couldn\'t be found.' });
+    assert.equal((await tick()).replies, 1);
+    assert.deepEqual(steps(r.thread_id), ['1:cancelled(bounce)', '2:cancelled(bounce)']);
+    // Makinece okunan durum satırı konudan önce gelir: "Action: delayed" gecikmedir.
+    const r2 = await send(54);
+    await s.world('gmailIncoming', { account: SENDER, threadId: r2.thread_id, from: 'postmaster@firma54.example', subject: 'Undeliverable: Konu 54',
+      text: 'Reporting-MTA: dns; firma54.example\nAction: delayed\nStatus: 4.4.1\nWill-Retry-Until: Tue, 5 Jan 2027 10:00:00 +0300' });
+    assert.equal((await tick()).replies, 0);
+    assert.deepEqual(steps(r2.thread_id), ['1:scheduled', '2:scheduled']);
+    // Kalıcı hata bildirimi bizim mailimizi alıntılar: alıntıdaki "geciken", "delay" gibi sözcükler bildirimi gecikme yapmaz.
+    const { isDelayNotice } = require('../gmail');
+    const quoted = '\n\n----- Original message -----\nMerhaba, geciken sevkiyatlar ve stok farkları için yazıyorum. We can fix every delay. Delayed orders cost money.';
+    assert.equal(isDelayNotice('Teslim Durumu Bildirimi (Başarısız)', `Adres bulunamadı${quoted}`), false);
+    assert.equal(isDelayNotice('Mail System Notification', `The recipient mailbox does not exist.${quoted}`), false, 'tanınmayan bildirim bounce sayılır');
+    assert.equal(isDelayNotice('Delivery Status Notification (Failure)', `Delivery incomplete. Gmail will retry${quoted}`), false, 'konu kalıcı hata diyorsa gövdeye bakılmaz');
+    assert.equal(isDelayNotice('Delayed Mail (still being retried)', 'This is the mail system.'), true);
+    assert.equal(isDelayNotice('İletiniz gecikiyor', ''), true);
+    assert.equal(isDelayNotice('Mail System Notification', `There was a temporary problem delivering your message. Gmail will retry for 46 more hours. You'll be notified if the delivery fails permanently.${quoted}`), true);
+    assert.equal(isDelayNotice('Undeliverable: Konu', `Action: failed\nStatus: 5.1.1${quoted}`), false);
+    assert.equal(isDelayNotice('Whatever', `Final-Recipient: rfc822; a@b.example\n  ACTION:   Delayed  \nStatus: 4.4.7`), true);
+    const r3 = await send(55);
+    await s.world('gmailIncoming', { account: SENDER, threadId: r3.thread_id, from: 'Mail Delivery Subsystem <mailer-daemon@googlemail.com>', subject: 'Teslim Durumu Bildirimi (Başarısız)', text: `Adres bulunamadı${quoted}` });
+    assert.equal((await tick()).replies, 1);
+    assert.deepEqual(steps(r3.thread_id), ['1:cancelled(bounce)', '2:cancelled(bounce)']);
+  });
+
   it('otomatik (ofis dışı) yanıt takibi durdurmaz; sonraki gerçek yanıt yine okunur', async () => {
     const r = await send(6);
     await reply(r.thread_id, 6, 'Otomatik yanıt: 20 Kasım tarihine kadar ofis dışındayım.');
@@ -474,6 +531,11 @@ describe('takip dizileri: okunamayan yanıtlar ve bekletme', () => {
     assert.match(show({ disconnected: ['a<b@test.example'], disconnected_count: 2, stuck_count: 0, hold_days: 14 }), /2 takip maili bekliyor \(kutu: a&lt;b@test\.example\)/);
     assert.match(show({ disconnected: [], disconnected_count: 0, stuck_count: 1, stuck_reason: 'Yanıtlar okunamadı' }), /1 takip maili gönderilemiyor[\s\S]*Yanıtlar okunamadı/);
     assert.equal(show({ disconnected: [], disconnected_count: 0, stuck_count: 0 }), '');
+    // Pencere kapalıyken (gece, hafta sonu, tatil) "her saat yeniden denenir" denmez: o sürede deneme yoktur.
+    assert.match(show({ disconnected: [], disconnected_count: 0, stuck_count: 1, stuck_reason: 'Yanıtlar okunamadı', window_open: true }), /Her saat yeniden denenir/);
+    const closed = show({ disconnected: [], disconnected_count: 0, stuck_count: 1, stuck_reason: 'Yanıtlar okunamadı', window_open: false });
+    assert.match(closed, /Gönderim saati gelince yeniden denenir/);
+    assert.doesNotMatch(closed, /Her saat/);
     assert.equal(show(undefined), '');
   });
 });

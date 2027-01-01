@@ -61,6 +61,35 @@ describe('Claude ile mail üretimi', () => {
     assert.equal((await c.get('/api/ai/status')).data.used_24h, 1);
   });
 
+  it('ekrana API\'nin ham gövdesi (durum kodu ve JSON) değil, içindeki okunur ileti çıkar', async () => {
+    const failWith = async (...steps) => {
+      for (const step of steps) await s.world('push', 'ai.next', step);
+      const r = await c.post('/api/emails/generate', { lead: LEAD });
+      await s.world('set', 'ai.next', []);
+      assert.doesNotMatch(String(r.data.error), /[{}]|"type"|request_id/, 'ham gövde ekrana çıkmaz');
+      return [r.status, r.data.error];
+    };
+    assert.deepEqual(await failWith({ status: 400, type: 'invalid_request_error', error: 'messages: text content blocks must be non-empty' }),
+      [400, 'Claude API isteği reddetti: messages: text content blocks must be non-empty']);
+    // SDK'nın yeniden denemediği bir durum kodu: genel hata dalı.
+    assert.deepEqual(await failWith({ status: 413, type: 'request_too_large', error: 'Request exceeds the maximum allowed number of bytes.' }),
+      [502, 'Claude API hatası (413): Request exceeds the maximum allowed number of bytes.']);
+    // Sık görülen iki durum kullanıcının diliyle anlatılır: kredinin bitmesi ve API'nin yoğunluğu (SDK iki kez yeniden dener).
+    assert.deepEqual(await failWith({ status: 400, type: 'invalid_request_error', error: 'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.' }),
+      [400, 'Claude API kredisi yetersiz; Anthropic Console\'dan kredi yükleyin']);
+    const overloaded = { status: 529, type: 'overloaded_error', error: 'Overloaded' };
+    assert.deepEqual(await failWith(overloaded, overloaded, overloaded), [502, 'Claude API şu an yoğun; biraz sonra yeniden deneyin']);
+    // Uzun ya da çok satırlı ileti tek satıra iner ve kısaltılır.
+    const [, long] = await failWith({ status: 400, type: 'invalid_request_error', error: `ilk satır\n   ikinci satır ${'x'.repeat(400)}` });
+    assert.match(long, /^Claude API isteği reddetti: ilk satır ikinci satır x+$/);
+    assert.equal(long.length, 'Claude API isteği reddetti: '.length + 300);
+    // İki ileti İngilizce arayüzde de çevrilir (sözlükte karşılıkları var); hatalar sayaca yazılmaz.
+    const dict = require('../public/i18n-en.js');
+    for (const text of ['Claude API kredisi yetersiz; Anthropic Console\'dan kredi yükleyin', 'Claude API şu an yoğun; biraz sonra yeniden deneyin',
+      'Claude API isteği reddetti: {0}', 'Claude API hatası ({0}): {1}']) assert.ok(text in dict, `"${text}" sözlükte yok`);
+    assert.equal((await c.get('/api/ai/status')).data.used_24h, 1);
+  });
+
   it('günlük sınır mail üretimi ve sınıflandırmayı birlikte sayar; dolunca 429', async () => {
     assert.equal((await c.post('/api/replies/classify', { reply_text: 'Fiyat alabilir miyim?', lead: LEAD })).data.category, 'info');
     assert.equal((await c.post('/api/emails/generate', { lead: LEAD })).status, 200);

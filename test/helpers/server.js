@@ -39,7 +39,25 @@ function makeClient(base) {
     return { status: res.status, data, location: res.headers.get('location'), headers: res.headers };
   };
   client.get = (url, headers) => client('GET', url, undefined, headers);
-  client.post = (url, body = {}, headers) => client('POST', url, body, headers);
+  // Sunucu yalnızca onaylı lead kaydındaki metni gönderir. Testlerin çoğu gönderimin sonrasını dener; onlar için
+  // gönderimden önce aynı metinle onaylı bir lead kaydı yazılır (uygulamanın kendi kayıt ucuyla). Onay kuralının
+  // kendisini deneyen testler `client.autoApprove = false` ile bunu kapatır.
+  client.autoApprove = process.env.TEST_AUTO_APPROVE !== 'off'; // 'off': tarayıcı akışının onayı kendisinin yazdığını denemek için
+  const approve = async (b) => {
+    if (!b || !Number.isSafeInteger(Number(b.lead_id)) || Number(b.lead_id) <= 0) return;
+    const fresh = { human_approved: true, ai_email_subject: b.subject, ai_email_content: b.body, followups_enabled: true,
+      followups: (Array.isArray(b.followups) ? b.followups : []).map((f) => ({ step: f.step, day: f.day, subject: f.subject, body: f.body })) };
+    const put = (base, data) => client('POST', '/api/records/sync', { profile_id: b.profile_id || 'main', leads: { upsert: [{ id: Number(b.lead_id), base, data }], remove: [] } });
+    const r = await put(null, { email: b.to, status: 'email_ready', ...fresh });
+    // Kayıt zaten varsa ve test onu kendisi hazırladıysa (adı, kampanyası olan lead) dokunulmaz: o test onayı kendi kaydında taşır.
+    // Yalnızca bu yardımcının daha önce yazdığı çıplak kayıt yeni metinle güncellenir (aynı lead numarasıyla ikinci gönderim).
+    const cur = r.status === 200 && r.data.leads && (r.data.leads.conflicts || [])[0];
+    if (cur && !cur.deleted && !cur.data.company_name && !cur.data.first_name) await put(cur.version, { ...cur.data, email: b.to, ...fresh });
+  };
+  client.post = async (url, body = {}, headers) => {
+    if (url === '/api/gmail/send' && client.autoApprove) await approve(body);
+    return client('POST', url, body, headers);
+  };
   client.put = (url, body = {}, headers) => client('PUT', url, body, headers);
   client.del = (url, headers) => client('DELETE', url, undefined, headers);
   client.jar = jar;

@@ -14,6 +14,11 @@
    "updated_at": "2026-12-31T13:55:30.289Z"
   },
   {
+   "key": "icp",
+   "value": "{\"sector\":\"tekstil, e-ticaret, lojistik\",\"target_titles\":\"Operasyon Müdürü\",\"location\":\"İstanbul\",\"pain_points\":\"stok sayım farkları, geciken sevkiyatlar\"}",
+   "updated_at": "2026-12-31T13:55:30.290Z"
+  },
+  {
    "key": "potential_run",
    "value": "{\"main\":{\"source\":\"synthetic\",\"seed\":7,\"created_at\":\"2026-12-31T13:55:30.999Z\",\"as_of\":\"2027-01\",\"trained_on_customers\":489,\"cities\":[\"İzmir\",\"Manisa\",\"Aydın\"],\"discovery\":{\"searches\":15,\"found\":583,\"invalid\":0,\"duplicates\":0,\"existing_customers\":169,\"already_known\":0,\"new\":414,\"by_segment\":{\"otel|İzmir\":43,\"restoran|İzmir\":142,\"yemek_sirketi|İzmir\":20,\"hastane|İzmir\":18,\"okul|İzmir\":41,\"otel|Manisa\":3,\"restoran|Manisa\":38,\"yemek_sirketi|Manisa\":1,\"hastane|Manisa\":5,\"okul|Manisa\":13,\"otel|Aydın\":14,\"restoran|Aydın\":37,\"yemek_sirketi|Aydın\":12,\"hastane|Aydın\":8,\"okul|Aydın\":19},\"errors\":[]},\"scored\":414,\"kept\":400,\"baseline\":{\"acceptance_rate\":0.3,\"minutes_per_prospect\":12}}}",
    "updated_at": "2026-12-31T13:55:31.162Z"

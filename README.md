@@ -2,7 +2,7 @@
 
 An outbound sales workspace for a small B2B team: define who you sell to, find the companies and people, write a personal first email and two follow-ups with Claude, approve every message yourself, send from a pool of Gmail mailboxes, and route the replies to the right sales rep.
 
-It is a working application, not a prototype of one screen: about 545 automated tests, a deployment on Cloud Run with PostgreSQL, and a public read-only demo.
+It is a working application, not a prototype of one screen: about 585 automated tests, a deployment on Cloud Run with PostgreSQL, and a public read-only demo.
 
 **Try it (no sign-in, sample data, nothing is sent):**
 
@@ -53,12 +53,13 @@ Company profile → ICP → find leads → overlap check → AI email + 2 follow
 
 Outbound email is easy to automate badly. Most of the code is about not doing that.
 
-- **A person approves every email.** The server only schedules follow-ups whose text arrived with an approved send. A reply, a bounce, an unsubscribe or a "this person left" mark cancels them.
+- **A person approves every email.** The send endpoint refuses a request unless the lead record on the server is marked approved and the recipient and texts match what was approved. The server only schedules follow-ups whose text arrived with an approved send. A reply, a bounce, an unsubscribe or a "this person left" mark cancels them.
 - **No personal data goes to the model.** Email generation receives company, title, sector and city, never a name or an address. Names inside a hook are swapped for placeholders before the request and restored afterwards. CSV sample rows are masked before column mapping. The campaign agent sees companies as `c1`, `c2` and contacts as a title and a verification status.
 - **Hooks come from data or are left out.** A hook needs a source (Apollo signal, a verified match, or a note the user wrote). Research findings never become a hook without the user reading the source. Every source URL returned by web research is checked against the actual search results; unverified ones are flagged.
 - **The agent has a budget and no hands.** Ten model turns, two research calls and a capped number of contact lookups per run. Its output is a suggestion list. Its memory of earlier runs is derived from what the user accepted and rejected, not written by the model, so text from the web cannot turn into a standing instruction.
 - **The assistant can read and propose, nothing else.** Its tools return contacts as `l1`, companies as `c1` and deals as `d1`; names, addresses, phone numbers, reply text and email text never reach the model, and the browser puts the names back on screen. The question you type is masked the same way before it is sent, and the screen shows what was hidden. That part is best effort: a name that is not in your records and is typed without a title passes through. The numbers come from the tools, but the sentence around them is the model's, and the app does not check that text: the data the tools returned is drawn as tables under each answer, and that is where a number is verified. The server stores a deal proposal and never calls the CRM itself; it rejects a proposal for a contact who opted out, bounced, already has a deal or was only ever sent a simulated email, and a proposal is claimed on the server before the deal is opened, so a double click or a second window cannot open two.
 - **The model does not get to invent the evidence.** For ICP suggestions the model sees only a company-level table (sector and title labels, counts, the current ICP), never names, addresses or reply text. Each suggestion must point at a row of that table, and the server drops it if the row does not exist, the sample is under five delivered emails, or the counts do not support it. No Claude call is made on simulated data.
+- **Follow-ups keep office hours.** They go out on weekdays between 09:00 and 18:00 Istanbul time and not on Turkish public holidays; a mail server's "delayed, will retry" notice is not counted as a bounce or a reply.
 - **Sender reputation is enforced on the server.** Warm-up limits for new mailboxes, a daily cap per mailbox, a bounce brake that stops sending at 10% bounces, and a 30-day cooldown per address across all mailboxes.
 - **Unsubscribe always works.** Every email carries a signed one-click unsubscribe link and a `List-Unsubscribe-Post` header. The server refuses to send an email without the opt-out line or to an address on the opt-out list.
 - **History cannot be edited.** Sent emails, replies, bounces and opt-outs are written to a table that database triggers protect from UPDATE and DELETE. The opt-out list is derived from it.
@@ -80,9 +81,12 @@ Open http://localhost:3000. With an empty `.env` the app runs without sign-in, o
 | --- | --- |
 | `ANTHROPIC_API_KEY` | Claude for emails, reply classification, CSV column mapping, web research, the campaign agent and the assistant |
 | `APOLLO_API_KEY`, `LUSHA_API_KEY`, `HUNTER_API_KEY` | Lead search, email lookup and verification. Apollo's people search and match endpoints are closed on its free plan (both returned 403 when tried), so Apollo needs a paid key. |
-| `HUBSPOT_ACCESS_TOKEN` | Existing customers from the CRM, notes and deals written back |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in and sending through the Gmail API |
-| `LLM_PROVIDER` | `anthropic` (default), `vertex_claude` or `gemini` on Vertex AI |
+| `HUBSPOT_ACCESS_TOKEN` | Existing customers from the CRM, notes and deals written back. `HUBSPOT_PIPELINE` and `HUBSPOT_DEAL_STAGE` choose where deals are opened |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in and sending through the Gmail API. With these set, also set `SESSION_SECRET` (32+ characters) and `ALLOWED_EMAILS` |
+| `LLM_PROVIDER` | `anthropic` (default), `vertex_claude` or `gemini` on Vertex AI (with `GOOGLE_CLOUD_PROJECT`) |
+| `CRON_SECRET` | The hourly background endpoint that sends follow-ups and reads replies while the app is closed |
+
+`.env.example` lists every variable the code reads, with a short note on each (limits, test mode, database, demo).
 
 These services are paid. Set `MAIL_REDIRECT_TO` while trying real sending so that every email goes to your own address.
 
@@ -102,7 +106,7 @@ npm run demo:en
 npm test
 ```
 
-About 545 tests in roughly ten seconds. A fake layer loaded into the server process imitates Google OAuth, Gmail, Claude, Apollo, Lusha, Hunter and HubSpot in memory; any unknown outbound address fails the test, so the suite cannot reach a real service or spend credits. The browser script runs in Node against a fake DOM, which is how the business rules and the end-to-end flow are covered without a browser.
+About 585 tests in roughly ten seconds. A fake layer loaded into the server process imitates Google OAuth, Gmail, Claude, Apollo, Lusha, Hunter and HubSpot in memory; any unknown outbound address fails the test, so the suite cannot reach a real service or spend credits. The browser script runs in Node against a fake DOM, which is how the business rules and the end-to-end flow are covered without a browser.
 
 ## How it is built
 
@@ -128,7 +132,7 @@ The language of the emails is a separate setting in the company profile (Turkish
 | Run against the real service | Google sign-in, Gmail sending and reply reading (test mode, mail redirected to a test inbox), Claude email generation in Turkish and English, web research, the campaign agent with Claude and Hunter, HubSpot sync on a free account, Gemini on Vertex AI, the domain check (SPF, DKIM, DMARC). The assistant, twice on made-up data with real Claude and a fake Gmail and CRM: eight fixed questions, then a seven-question chat (with requests to approve and send an email, to resume a mailbox and raise its limit, and a deal proposal pressed for after it was declined) and two questions in English. Asked after the fixes the first run led to, all seventeen answers matched the tool data on every number, person and date (one run per question). On the deployed app it has answered one starter question in two scopes |
 | Running now | A first small campaign to real recipients, sent from a separate work mailbox. The first follow-ups went out on schedule through the hourly background job, and the sending rules (warm-up limit, bounce brake, follow-ups cancelled on a bounce) applied to real sends as they do in tests. Results are not in yet and will be written up when the sequence ends |
 | Not done yet | Handoff to a rep outside test mode; it needs a warm reply from that campaign |
-| Only against fakes | Sending from several real mailboxes, Lusha, Claude on Vertex AI (no quota), Apollo (its search is closed on the free plan). The call list's rules and call outcomes mirrored to HubSpot (the card was seen only in the demos, on simulated data; the call brief was run once against real Claude at the model layer, not end to end from the UI). The assistant's deal proposal against a real HubSpot (a proposal made by the real model was confirmed against the fake one only); the app rejecting a proposal (pressed to propose for a contact who already had a deal and for one on the opt-out list, the real model declined by itself and never called the tool, so the server's rejection has only been seen with the fake model); a chat reaching its token limit; and, on the deployed app, everything past one starter question (the other tools, a proposal and its confirmation). |
+| Only against fakes | Sending from several real mailboxes, Lusha, Claude on Vertex AI (no quota), Apollo (its search is closed on the free plan). The call list's rules and call outcomes mirrored to HubSpot (the card was seen only in the demos, on simulated data; the call brief was run once against real Claude at the model layer, not end to end from the UI). The assistant's deal proposal against a real HubSpot (a proposal made by the real model was confirmed against the fake one only); the app rejecting a proposal (pressed to propose for a contact who already had a deal and for one on the opt-out list, the real model declined by itself and never called the tool, so the server's rejection has only been seen with the fake model); a chat reaching its token limit; and, on the deployed app, everything past one starter question (the other tools, a proposal and its confirmation). The server-side approval check, the delay-notice rule and the public-holiday window (added on 1 January 2027 after an outside review) have not run against real Gmail yet. The phone layout was measured in desktop browser emulation at 375 px, not on a phone. |
 | Simulated by design | Opens, bounces and replies when Gmail is not connected, everything in the demo, and all data in the prospect pool. The assistant's three answers in demo mode are a recorded re-enactment: its tools really ran on the sample data and the tables are those results, but the answer texts were written by hand, and the page says so. The demo campaign is scripted: the pattern it shows (emails with a hook get more replies) is an illustration, not a finding |
 
 Each real run, with its numbers and what went wrong, is in the [case study](docs/case-study.md#what-i-measured); the full list and known limits are at the end of [CLAUDE.md](CLAUDE.md) (Turkish).

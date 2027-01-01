@@ -703,7 +703,7 @@ describe('asistan: tur akışı, eşzamanlılık ve hafıza', () => {
     assert.equal(answer(await ask(c, 'Kredi', { id: failed.id })).error, 'Model yanıt vermedi: Claude API kredisi yetersiz; Anthropic Console\'dan kredi yükleyin');
     const overloaded = { status: 529, type: 'overloaded_error', error: 'Overloaded' };
     await script(s, overloaded, overloaded, overloaded);
-    assert.equal(answer(await ask(c, 'Yoğunluk', { id: failed.id })).error, 'Model yanıt vermedi: Claude API şu an yoğun; biraz sonra yeniden sorun');
+    assert.equal(answer(await ask(c, 'Yoğunluk', { id: failed.id })).error, 'Model yanıt vermedi: Claude API şu an yoğun; biraz sonra yeniden deneyin');
     for (const turn of (await c.get(`/api/assistant/chats/${failed.id}`)).data.chat.turns) assert.doesNotMatch(String(turn.error || ''), /[{}]|"type"|\b(400|529)\b/, 'ham gövde ya da durum kodu ekrana çıkmaz');
     await script(s, { stop_reason: 'refusal', text: '' });
     assert.equal(answer(await ask(c, 'Bir soru', { id: failed.id })).error, 'Model bu soruyu yanıtlamayı reddetti');

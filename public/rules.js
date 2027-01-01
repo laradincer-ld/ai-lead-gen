@@ -25,7 +25,9 @@ const SECTOR_SYN = {
 // ── Yanıt sınıflandırma (kural tabanlı; her sınıfta önce Türkçe, sonra İngilizce ifadeler) ──
 // Öncelik sırası önemlidir: "ilgilenmiyoruz" gibi olumsuzlar "ilgilen…" olumlularından önce yakalanır.
 const REPLY_RULES = [
-  ['unsubscribe', ['listeden çıkar', 'listenizden çıkar', 'abonelikten', 'bir daha yazma', 'bir daha mail', 'rahatsız etme', 'mail atmayın', 'yazmayın', 'unsubscribe', 'beni çıkarın', 'bizi çıkarın', 'adresimi silin',
+  ['unsubscribe', ['listeden çıkar', 'listenizden çıkar', 'abonelikten', 'bir daha yazma', 'bir daha mail', 'rahatsız etme', 'mail atmayın', 'bana yazmayın', 'bize yazmayın', 'artık yazmayın', 'lütfen yazmayın', 'bir daha bana', 'bir daha bize', 'bir daha e-posta', 'bir daha eposta',
+    'bana mail yazmayın', 'bize mail yazmayın', 'bana e-posta yazmayın', 'bize e-posta yazmayın', 'bana eposta yazmayın', 'bize eposta yazmayın',
+    'bana mail göndermeyin', 'bize mail göndermeyin', 'bana e-posta göndermeyin', 'bize e-posta göndermeyin', 'bana eposta göndermeyin', 'bize eposta göndermeyin', 'unsubscribe', 'beni çıkarın', 'bizi çıkarın', 'adresimi silin',
     'remove me', 'stop emailing', 'stop sending', 'take me off', 'do not contact', "don't contact", 'opt out', 'opt-out']],
   ['ooo', ['ofis dışında', 'izinde', 'otomatik yanıt', 'out of office', 'tatilde', 'yıllık izin', 'dönüş tarihi',
     'automatic reply', 'auto-reply', 'autoreply', 'on leave', 'annual leave', 'on vacation', 'away from the office']],

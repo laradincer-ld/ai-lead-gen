@@ -134,7 +134,13 @@ describe('temsilciye devretme ve temsilci değiştirme (arayüz)', () => {
     ui.app.importLeadsCsv({ value: '', files: [{ text: 'Firma;E-posta;Ad;Soyad;Şehir\nFirma 1;kisi1@firma1.example;Burcu;Tan;İzmir' }] });
     const all = ui.store.getLeads();
     lead = all[0];
-    const sent = (await c.post('/api/gmail/send', mail(1, { lead_id: lead.id }))).data; // sunucudaki kayıt leadin gerçek kimliğini taşır
+    // Sunucu yalnızca onaylı kaydı gönderir: mail tarayıcıdaki gibi onaylanır ve kayda yazılır.
+    Object.assign(lead, { human_approved: true, ai_email_subject: 'Konu 1', ai_email_content: 'Metin.', followups: [{ step: 1, day: 3, subject: 'Re: Konu 1', body: 'Takip.' }] });
+    ui.store.saveLeads(all);
+    await ui.store._pushRecords();
+    const res = await c.post('/api/gmail/send', mail(1, { lead_id: lead.id })); // sunucudaki kayıt leadin gerçek kimliğini taşır
+    assert.equal(res.status, 200, JSON.stringify(res.data));
+    const sent = res.data;
     Object.assign(lead, { status: 'sent', sent_at: new Date().toLocaleString('tr-TR'), gmail_thread_id: sent.thread_id, send_mode: 'gmail', ai_email_subject: 'Konu 1', ai_email_content: 'Metin.' });
     ui.app._recordReply(lead, 'İlgileniyoruz, detay alabilir miyiz?', 'gmail', ui.store.getSalesReps(), all, undefined, null, { messageId: 'm1' });
     ui.store.saveLeads(all);

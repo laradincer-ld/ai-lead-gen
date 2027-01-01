@@ -104,20 +104,44 @@ describe('temsilci ataması', () => {
 });
 
 describe('Türkçe ek uyumu', () => {
-  let suffix, fix;
-  before(() => { const ui = loadClient(); suffix = ui.get('trSuffix'); fix = ui.get('fixSuffixes'); });
+  let suffix, fix, forCode;
+  before(() => { const ui = loadClient(); suffix = ui.get('trSuffix'); fix = ui.get('fixSuffixes'); forCode = ui.get('trSuffixFor'); });
 
   const cases = [
     ['Derimod', 'loc', "Derimod'da"], ['Süvari', 'loc', "Süvari'de"], ['ALFEMO', 'loc', "ALFEMO'da"], ['Migros', 'loc', "Migros'ta"],
     ['Logistics', 'gen', "Logistics'in"], ['Ülker', 'gen', "Ülker'in"], ['Koton', 'gen', "Koton'un"], ['Arçelik', 'dat', "Arçelik'e"], ['Yemeksepeti', 'dat', "Yemeksepeti'ye"],
     ['Vestel', 'abl', "Vestel'den"], ['Migros', 'abl', "Migros'tan"],
     ['Modazen Tekstil A.Ş.', 'gen', "Modazen Tekstil A.Ş.'nin"], ['Modazen Tekstil A.Ş.', 'loc', "Modazen Tekstil A.Ş.'de"],
-    ['DigiTrend E-Ticaret Ltd.', 'gen', "DigiTrend E-Ticaret Ltd.'in"], ['Örnek Ltd. Şti.', 'gen', "Örnek Ltd. Şti.'nin"]
+    ['DigiTrend E-Ticaret Ltd.', 'gen', "DigiTrend E-Ticaret Ltd.'in"], ['Örnek Ltd. Şti.', 'gen', "Örnek Ltd. Şti.'nin"],
+    // Son seslisi kalın olduğu hâlde ince ek alan adlar ve alıntı sözcükler.
+    ['Kemal Petrol', 'dat', "Kemal Petrol'e"], ['Kemal Petrol', 'gen', "Kemal Petrol'ün"], ['Ege Metal', 'loc', "Ege Metal'de"],
+    ['Acme Global', 'abl', "Acme Global'den"], ['Nova Dijital', 'dat', "Nova Dijital'e"], ['Kemal', 'dat', "Kemal'e"],
+    // Büyük harfle yazılmış ad "AŞ" ile bitse de sözcük gibi okunur; yalnızca ayrı yazılmış kısaltma "a-şe" okunur.
+    ['BOTAŞ', 'dat', "BOTAŞ'a"], ['BOTAŞ', 'gen', "BOTAŞ'ın"], ['Lojistik AKTAŞ', 'loc', "Lojistik AKTAŞ'ta"], ['ULAŞ', 'abl', "ULAŞ'tan"],
+    ['Koç Holding AŞ', 'gen', "Koç Holding AŞ'nin"], ['Örnek A. Ş.', 'dat', "Örnek A. Ş.'ye"],
+    // Seslisi olmayan kısa kısaltma harf harf okunur.
+    ['THY', 'dat', "THY'ye"], ['BMC', 'gen', "BMC'nin"]
   ];
   for (const [name, kind, expected] of cases) it(expected, () => assert.equal(suffix(name, kind), expected));
 
   it('şablondaki sabit ek firma adına göre düzeltilir, başka kelimelere dokunulmaz', () => {
     assert.equal(fix("Derimod'de büyüme var. Derimod'nin ekibi. Ankara'de değil.", 'Derimod'), "Derimod'da büyüme var. Derimod'un ekibi. Ankara'de değil.");
+    assert.equal(fix("Kemal Petrol'da büyüme var. Kemal Petrol'nin ekibi, BOTAŞ'ye değil.", 'Kemal Petrol'), "Kemal Petrol'de büyüme var. Kemal Petrol'ün ekibi, BOTAŞ'ye değil.");
+    assert.equal(fix("BOTAŞ'ye yazdık; BOTAŞ'nin ekibi.", 'BOTAŞ'), "BOTAŞ'a yazdık; BOTAŞ'ın ekibi.");
+  });
+
+  it('mailin konusunda ve gövdesinde firma adına gelen ek düzeltilmiş çıkar', () => {
+    const mail = loadClient().get('wrapEmail')({ company_name: 'Kemal Petrol', contact_name: 'Ayşe', contact_surname: 'Yılmaz' },
+      "Kemal Petrol'da stok takibi", ["Kemal Petrol'nin depo ekibi için yazıyorum.", "Kemal Petrol'a uygun bir örnek paylaşabilirim."]);
+    assert.equal(mail.subject, "Kemal Petrol'de stok takibi");
+    assert.match(mail.body, /Kemal Petrol'ün depo ekibi için yazıyorum\.\n\nKemal Petrol'e uygun bir örnek paylaşabilirim\./);
+  });
+
+  it('şablon mailler ve asistan aynı adı aynı ekle çeker (tek kural)', () => {
+    const written = { loc: 'de', abl: 'den', gen: 'in', dat: 'e' }; // modelin koda yazdığı ek; türü buradan tanınır
+    for (const name of ['Kemal Petrol', 'Ege Metal', 'BOTAŞ', 'Lojistik AKTAŞ', 'THY', 'Modazen Tekstil A.Ş.', 'Örnek Ltd. Şti.', 'DigiTrend E-Ticaret Ltd.', 'Migros', 'Yemeksepeti', 'Koton']) {
+      for (const [kind, typed] of Object.entries(written)) assert.equal(`${name}'${forCode(name, typed)}`, suffix(name, kind), `${name} / ${kind}`);
+    }
   });
 });
 

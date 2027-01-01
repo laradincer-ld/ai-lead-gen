@@ -461,12 +461,30 @@ function trSector(s) {
 // Şablonlar şirket adından sonra sabit ek yazar ("X'de", "X'nin"). Son sesli ve son ünsüze göre doğrusunu
 // seçer: Derimod'da, Logistics'in, Süvari'de, ALFEMO'da. Kısaltmalarda en iyi tahmindir.
 const TR_VOWELS = 'aeıioöuü';
+// Son seslisi kalın olduğu hâlde ince ek alan adlar ve alıntı sözcükler (Kemal'e, Resul'ü, Petrol'e). Liste kısadır:
+// burada olmayan benzer bir sözcükte ek kalın düşer.
+const SOFT_ENDINGS = new Set(['kemal', 'cemal', 'celal', 'bilal', 'hilal', 'nihal', 'zuhal', 'ikbal', 'iclal', 'şevval', 'resul', 'hayal',
+  'petrol', 'metal', 'kristal', 'mineral', 'terminal', 'kontrol', 'protokol', 'alkol', 'sembol', 'global', 'dijital', 'festival', 'saat', 'seyahat', 'şefkat']);
+// Adın ek alırken okunduğu biçim (küçük harfle). Şablon mailler de asistanın yanıtı da eki buradan çeker: kural tektir.
+function trSpoken(name) {
+  const text = String(name == null ? '' : name).trim();
+  // Kısaltmalar okunuşlarına göre çekimlenir: "A.Ş." → "a-şe" (A.Ş.'nin), "Ltd." → "limited" (Ltd.'nin değil Ltd.'in),
+  // "Ltd. Şti." → "şirketi". Yalnızca ayrı yazılmış kısaltma sayılır: büyük harfle yazılmış ve "AŞ" ile biten ad
+  // (BOTAŞ, AKTAŞ) sözcük gibi okunur.
+  if (/(^|[^\p{L}])A\.?\s?Ş\.?\s*$/u.test(text)) return 'aşe';
+  const ltd = /(^|[^\p{L}])Ltd\.?\s*(Şti\.?)?\s*$/iu.exec(text);
+  if (ltd) return ltd[2] ? 'şirketi' : 'limited';
+  const low = text.toLocaleLowerCase('tr-TR');
+  const word = (low.match(/\p{L}+(?=[^\p{L}]*$)/u) || [''])[0];
+  // İnce okunan ad, son seslisi ince söylenmiş gibi çekilir; seslisi olmayan kısa kısaltma harf harf okunur (THY'ye).
+  if (SOFT_ENDINGS.has(word)) return word.replace(/[aıou](?=[^aeıioöuü]*$)/, (v) => ({ a: 'e', ı: 'i', o: 'ö', u: 'ü' }[v]));
+  if (word.length <= 4 && /^[bcçdfgğhjklmnprsştvyz]+$/.test(word)) return `${word}e`;
+  return low;
+}
 // Yalnızca eki verir. Şablonların kullandığı türler: loc -de, abl -den, gen -(n)in, dat -(y)e. Asistanın yanıtı için
 // ayrıca: acc -(y)i, ins -(y)le, locki -deki, pl -ler, cop -dir.
 function trSuffixOnly(name, kind) {
-  // Kısaltmalar okunuşlarına göre çekimlenir: "A.Ş." → "a-şe" (A.Ş.'nin), "Ltd." → "limited" (Ltd.'nin değil Ltd.'in).
-  const spoken = String(name).replace(/A\.?\s?Ş\.?\s*$/, 'aşe').replace(/Ltd\.?\s*(Şti\.?)?\s*$/i, (m, sti) => (sti ? 'şirketi' : 'limited'));
-  const low = spoken.toLocaleLowerCase('tr-TR').replace(/[^a-zçğıöşü]/g, '');
+  const low = trSpoken(name).replace(/[^a-zçğıöşü]/g, '');
   if (!low) return kind === 'gen' ? 'in' : kind === 'dat' ? 'e' : 'de';
   let v = 'e';
   for (let i = low.length - 1; i >= 0; i--) { if (TR_VOWELS.includes(low[i])) { v = low[i]; break; } }
@@ -492,21 +510,11 @@ function trSuffix(name, kind) { return `${name}'${trSuffixOnly(name, kind)}`; }
 // yazılışından tanınır. Tanınmayan ek, rakamla biten ad ve Latin harfi taşımayan ad olduğu gibi kalır.
 const SUFFIX_FAMILY = [[/^y?[ae]$/, 'dat'], [/^y?[ıiuü]$/, 'acc'], [/^n?[ıiuü]n$/, 'gen'], [/^[dt][ae]$/, 'loc'], [/^[dt][ae]n$/, 'abl'],
   [/^[dt][ae]ki$/, 'locki'], [/^y?l[ae]$/, 'ins'], [/^l[ae]r$/, 'pl'], [/^[dt][ıiuü]r$/, 'cop']];
-// Son seslisi kalın olduğu hâlde ince ek alan adlar ve alıntı sözcükler (Kemal'e, Resul'ü, Petrol'e). Liste kısadır:
-// burada olmayan benzer bir sözcükte ek kalın düşer. Şablon mailler bu listeyi kullanmaz (trSuffix).
-const SOFT_ENDINGS = new Set(['kemal', 'cemal', 'celal', 'bilal', 'hilal', 'nihal', 'zuhal', 'ikbal', 'iclal', 'şevval', 'resul', 'hayal',
-  'petrol', 'metal', 'kristal', 'mineral', 'terminal', 'kontrol', 'protokol', 'alkol', 'sembol', 'global', 'dijital', 'festival', 'saat', 'seyahat', 'şefkat']);
 function trSuffixFor(name, suffix) {
   const family = SUFFIX_FAMILY.find(([re]) => re.test(suffix));
-  const text = String(name || '').trim(), low = text.toLocaleLowerCase('tr-TR');
-  if (!family || !/[a-zçğıöşü]/.test(low) || /\d[^\p{L}\d]*$/u.test(text)) return suffix;
-  // "A.Ş." ve "Ltd." okunuşunu trSuffixOnly bilir; öbür adlar küçük harfle verilir ("AKTAŞ" kısaltma sanılmasın).
-  if (/(^|[^\p{L}])A\.?\s?Ş\.?\s*$/u.test(text) || /(^|[^\p{L}])Ltd\.?\s*(Şti\.?)?\s*$/iu.test(text)) return trSuffixOnly(text, family[1]);
-  const word = (low.match(/\p{L}+(?=[^\p{L}]*$)/u) || [''])[0];
-  // İnce okunan ad, son seslisi ince söylenmiş gibi çekilir; seslisi olmayan kısa kısaltma harf harf okunur (THY'ye).
-  if (SOFT_ENDINGS.has(word)) return trSuffixOnly(`${low} ${word.replace(/[aıou](?=[^aeıioöuü]*$)/, (v) => ({ a: 'e', ı: 'i', o: 'ö', u: 'ü' }[v]))}`, family[1]);
-  if (word.length <= 4 && /^[bcçdfgğhjklmnprsştvyz]+$/.test(word)) return trSuffixOnly(`${low}e`, family[1]);
-  return trSuffixOnly(low, family[1]);
+  const text = String(name || '').trim();
+  if (!family || !/[a-zçğıöşü]/.test(text.toLocaleLowerCase('tr-TR')) || /\d[^\p{L}\d]*$/u.test(text)) return suffix;
+  return trSuffixOnly(text, family[1]);
 }
 
 const SUFFIX_KIND = { de: 'loc', da: 'loc', te: 'loc', ta: 'loc', den: 'abl', dan: 'abl', ten: 'abl', tan: 'abl',
@@ -2758,6 +2766,8 @@ const app = {
     const from = (me.mailboxes || []).length ? me.mailboxes.join(', ') : me.email;
     if (!confirm(`${list.length} e-posta ${from} hesabından gönderilecek (son 24 saatte en fazla ${me.daily_send_limit}).${mode}\n\nDevam edilsin mi?`)) return;
     const senderName = store.getSettings().sender_name;
+    // Sunucu yalnızca kendi kaydında onaylı görünen maili gönderir: onaylar önce sunucuya yazılır.
+    try { await store._pushRecords(); } catch { return this.toast('Onaylar sunucuya kaydedilemedi; gönderim başlamadı', 'error'); }
     let ok = 0;
     for (const target of list) {
       this.toast(`Gönderiliyor… ${ok + 1} / ${list.length}`, 'info');
@@ -2779,6 +2789,8 @@ const app = {
           if (data.code === 'SUPPRESSED') { await this.loadSuppression(); continue; }
           // Yakın zamanda yazılmış kişi atlanır; limit ya da bounce freni gönderimi durdurur.
           if (data.code === 'RECENTLY_CONTACTED') continue;
+          // Onayı sunucuda görünmeyen ya da onaydan sonra değişmiş mail atlanır.
+          if (data.code === 'NOT_APPROVED' || data.code === 'APPROVAL_MISMATCH') continue;
           this.loadDeliverability();
           break;
         }
@@ -2911,7 +2923,7 @@ const app = {
       lines.push(`<div><strong>⚠ Gmail bağlantısı koptu.</strong> <span>${a.disconnected_count} takip maili bekliyor (kutu: ${esc(a.disconnected.join(', '))}).</span> <span>Kutuyu kenar çubuğundan yeniden bağlayın; takipler kaldığı yerden devam eder. ${a.hold_days} gün içinde bağlanmazsa vakti gelen takipler düşer.</span></div>`);
     }
     if (a && a.stuck_count) {
-      lines.push(`<div><strong>⚠ ${a.stuck_count} takip maili gönderilemiyor.</strong> <span>Neden: ${esc(a.stuck_reason || '')}.</span> <span>Her saat yeniden denenir.</span></div>`);
+      lines.push(`<div><strong>⚠ ${a.stuck_count} takip maili gönderilemiyor.</strong> <span>Neden: ${esc(a.stuck_reason || '')}.</span> <span>${a.window_open === false ? 'Gönderim saati gelince yeniden denenir (hafta içi 09:00–18:00, resmî tatiller dışında).' : 'Her saat yeniden denenir.'}</span></div>`);
     }
     box.innerHTML = lines.join('');
     box.classList.toggle('hidden', !lines.length);

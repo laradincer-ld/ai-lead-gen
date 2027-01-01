@@ -140,3 +140,86 @@ describe('Gmail izni geri alınmışsa', () => {
     assert.equal(s.db().prepare('SELECT COUNT(*) AS n FROM send_log').get().n, 1, 'gitmeyen mail kaydedilmez');
   });
 });
+
+// İnsan onayı sunucu kuralıdır: tarayıcıyı atlayan bir istek onaysız ya da onaylanandan farklı bir maili gönderemez.
+describe('gönderim: onay sunucuda denetlenir', () => {
+  let s, c;
+  before(async () => { s = await startServer({ auth: true }); c = await signedIn(s); });
+  after(() => s.stop());
+  const sentCount = async () => (await s.world('get', 'gmail.messages')).length;
+
+  it('onaylı lead kaydı olmadan mail gitmez: kayıt yoksa ya da onaylanmamışsa sunucu reddeder', async () => {
+    const raw = s.client(); raw.jar.alg_session = c.jar.alg_session; raw.autoApprove = false;
+    const put = (id, base, data) => raw.post('/api/records/sync', { profile_id: 'main', leads: { upsert: [{ id, base, data }], remove: [] } });
+    const before = await sentCount();
+    const m = mail({ to: 'onay@firma.example', lead_id: 9001 });
+    let r = await raw.post('/api/gmail/send', m);
+    assert.deepEqual([r.status, r.data.code], [403, 'NOT_APPROVED'], 'lead kaydı yok');
+    r = await raw.post('/api/gmail/send', { ...m, lead_id: undefined });
+    assert.deepEqual([r.status, r.data.code], [403, 'NOT_APPROVED'], 'lead numarası yok');
+    await put(9001, null, { email: m.to, status: 'email_ready', human_approved: false, ai_email_subject: m.subject, ai_email_content: m.body });
+    r = await raw.post('/api/gmail/send', m);
+    assert.deepEqual([r.status, r.data.code], [403, 'NOT_APPROVED'], 'kayıt var ama onaylanmamış');
+    assert.equal(await sentCount(), before);
+  });
+
+  it('yalnızca onaylanan metin, onaylanan kişiye gider: farklı konu, içerik, alıcı ya da takip metni reddedilir', async () => {
+    const raw = s.client(); raw.jar.alg_session = c.jar.alg_session; raw.autoApprove = false;
+    const fu = { step: 1, day: 3, subject: 'Re: x', body: `Onaylı takip.\n\n—\n${OPTOUT}` };
+    const m = mail({ to: 'onay2@firma.example', lead_id: 9002, followups: [fu] });
+    const content = m.body.split('\n\n—\n')[0];
+    const ok = await raw.post('/api/records/sync', { profile_id: 'main', leads: { upsert: [{ id: 9002, base: null,
+      data: { email: m.to, status: 'email_ready', human_approved: true, ai_email_subject: m.subject, ai_email_content: content, followups: [{ step: 1, day: 3, subject: fu.subject, body: 'Onaylı takip.' }] } }], remove: [] } });
+    assert.equal(ok.status, 200);
+    const before = await sentCount();
+    const bad = async (over, why) => { const r = await raw.post('/api/gmail/send', { ...m, ...over }); assert.deepEqual([r.status, r.data.code], [409, 'APPROVAL_MISMATCH'], why); };
+    await bad({ subject: 'Başka bir konu' }, 'konu farklı');
+    await bad({ body: `Onaylanmamış metin.\n\n—\n${OPTOUT}` }, 'içerik farklı');
+    await bad({ body: `${content}\n\n${'Sonradan eklenen uzun metin. '.repeat(80)}\n\n—\n${OPTOUT}` }, 'onaylı metnin arkasına uzun ek');
+    await bad({ to: 'baskasi@firma.example' }, 'alıcı farklı');
+    await bad({ followups: [{ ...fu, body: `Onaylanmamış takip.\n\n—\n${OPTOUT}` }] }, 'takip metni farklı');
+    assert.equal(await sentCount(), before);
+    const r = await raw.post('/api/gmail/send', m);
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.deepEqual([await sentCount(), r.data.scheduled.length], [before + 1, 1]);
+  });
+
+  it('onaylı metnin arkasına yalnızca Şirket Profili\'ndeki alt bilgi eklenebilir; takibin konusu, günü ve sayısı da onaylanandır', async () => {
+    const raw = s.client(); raw.jar.alg_session = c.jar.alg_session; raw.autoApprove = false;
+    const content = 'Sayın Ayşe Hanım,\n\nMetin.';
+    // Tarayıcının eklediği alt bilgi (app.js → emailFooter): ayırıcı, gönderen kimliği, varsa sicil satırı, ret metni.
+    const footer = `—\n${COMPANY.name} · ${COMPANY.address}\n${OPTOUT}`;
+    const fu = { step: 1, day: 3, subject: 'Re: x', body: `Onaylı takip.\n\n${footer}` };
+    const m = mail({ to: 'onay3@firma.example', lead_id: 9003, body: `${content}\n\n${footer}`, followups: [fu] });
+    const approve = (id, to, extra = {}) => raw.post('/api/records/sync', { profile_id: 'main', leads: { upsert: [{ id, base: null,
+      data: { email: to, status: 'email_ready', human_approved: true, ai_email_subject: m.subject, ai_email_content: content, followups: [{ step: 1, day: 3, subject: 'Re: x', body: 'Onaylı takip.' }], ...extra } }], remove: [] } });
+    assert.equal((await approve(9003, m.to)).status, 200);
+    const before = await sentCount();
+    const bad = async (over, why) => { const r = await raw.post('/api/gmail/send', { ...m, ...over }); assert.deepEqual([r.status, r.data.code], [409, 'APPROVAL_MISMATCH'], why); };
+    await bad({ body: `${content}\n\nBu cümle onaydan sonra eklendi: http://baska.example\n\n${footer}` }, 'onaylı metinle alt bilgi arasına kısa ek');
+    await bad({ body: `${content}\n\n—\n${COMPANY.name} · ${COMPANY.address}\nBizi ziyaret edin: http://baska.example\n${OPTOUT}` }, 'alt bilgide profilde olmayan satır');
+    await bad({ body: `${content}\n\n—\nBaşka Şirket A.Ş. · Başka adres\n${OPTOUT}` }, 'kimlik satırı profildekinden farklı');
+    await bad({ body: `${content}\n\n—\n${COMPANY.name} · ${COMPANY.address}\nMERSİS / VKN: 0123456789\n${OPTOUT}` }, 'profilde sicil numarası yokken sicil satırı');
+    await bad({ body: `${content}\n\n${footer}\nEk not` }, 'ret metninden sonra ek');
+    await bad({ followups: [{ ...fu, body: `Onaylı takip.\n\nSonradan eklenen cümle.\n\n${footer}` }] }, 'takip metnine ek');
+    await bad({ followups: [{ ...fu, subject: 'Bambaşka bir konu' }] }, 'takibin konusu farklı');
+    await bad({ followups: [{ ...fu, day: 1 }] }, 'takibin günü farklı');
+    await bad({ followups: [fu, { ...fu, step: 2 }] }, 'onaylanan tek takip iki kez zamanlanamaz');
+    assert.equal(await sentCount(), before);
+    const r = await raw.post('/api/gmail/send', m);
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.deepEqual([await sentCount(), r.data.scheduled.length], [before + 1, 1]);
+    // Profilde tüzel ad, telefon, site ve sicil numarası varsa alt bilgi onları taşır (boşluk ve satır farkı önemsenmez).
+    const full = { ...COMPANY, legal_name: 'Acme Yazılım A.Ş.', phone: '0212 000 00 00', website: 'acme.example', registry_no: '0123456789' };
+    assert.equal((await raw.put('/api/state/company', { value: full })).status, 200);
+    try {
+      assert.equal((await approve(9004, 'onay4@firma.example', { followups: [] })).status, 200);
+      const long = `—\nAcme Yazılım A.Ş. · ${COMPANY.address} · 0212 000 00 00 · acme.example\nMERSİS / VKN: 0123456789\n${OPTOUT}`;
+      const m4 = mail({ to: 'onay4@firma.example', lead_id: 9004, body: `${content}\n\n${long}` });
+      const wrong = await raw.post('/api/gmail/send', { ...m4, body: `${content}\n\n${long.replace('0123456789', '0123456789 — şimdi %50 indirim')}` });
+      assert.deepEqual([wrong.status, wrong.data.code], [409, 'APPROVAL_MISMATCH'], 'sicil satırına ek');
+      const ok = await raw.post('/api/gmail/send', m4);
+      assert.equal(ok.status, 200, JSON.stringify(ok.data));
+    } finally { await raw.put('/api/state/company', { value: COMPANY }); }
+  });
+});

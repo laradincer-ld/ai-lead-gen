@@ -147,3 +147,26 @@ describe('Vertex AI üzerinde Gemini', () => {
     assert.equal((await calls(s)).length, before);
   });
 });
+
+// SDK hatasının ekrana çıkan metni: sunucuya gitmeden, hata nesnesiyle doğrudan denenir (yeniden deneme beklemez).
+describe('hata iletileri (llm.describeError)', () => {
+  const Anthropic = require('@anthropic-ai/sdk');
+  const llm = require('../llm');
+  const body = (type, message) => ({ type: 'error', error: { type, message } });
+
+  it('akış ortasında gelen yoğunluk hatası (durum kodu yok) ve gövdesiz 529 da yoğunluk olarak anlatılır', () => {
+    const busy = { status: 502, error: 'Claude API şu an yoğun; biraz sonra yeniden deneyin' };
+    assert.deepEqual(llm.describeError(new Anthropic.APIError(undefined, body('overloaded_error', 'Overloaded'), undefined, undefined)), busy);
+    assert.deepEqual(llm.describeError(Anthropic.APIError.generate(529, undefined, 'Service overloaded', new Headers())), busy);
+  });
+
+  it('gövde çözülememişse SDK\'nın metni kullanılır; uygulamanın kendi hataları olduğu gibi kalır', () => {
+    assert.deepEqual(llm.describeError(new Anthropic.APIConnectionError({ message: 'Connection error.' })), { status: 502, error: 'Claude API hatası (bağlantı): Connection error.' });
+    assert.deepEqual(llm.describeError(Object.assign(new Error('Model boş mail döndürdü'), { status: 502 })), { status: 502, error: 'Model boş mail döndürdü' });
+  });
+
+  it('Google biçimli gövdede de (error.message) okunur ileti alınır', () => {
+    const e = Anthropic.APIError.generate(400, { error: { code: 400, message: 'Invalid argument: max_tokens', status: 'INVALID_ARGUMENT' } }, undefined, new Headers());
+    assert.deepEqual(llm.describeError(e), { status: 400, error: 'Claude API isteği reddetti: Invalid argument: max_tokens' });
+  });
+});

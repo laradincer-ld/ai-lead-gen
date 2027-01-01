@@ -18,7 +18,8 @@ describe('yanıt lead kaydına sunucuda işlenir', () => {
   // Tarayıcının yaptığı gibi: lead kaydı oluşturulur, mail gönderilir, konuşma kimliği kayda yazılır.
   const sendLead = async (key, n, city, saveThread = true) => {
     const id = ids[key];
-    const data = { id, campaign_id: 1, company_name: `Firma ${n}`, contact_name: 'Kişi', email: `kisi${n}@firma${n}.example`, city, status: 'email_ready' };
+    const data = { id, campaign_id: 1, company_name: `Firma ${n}`, contact_name: 'Kişi', email: `kisi${n}@firma${n}.example`, city, status: 'email_ready',
+      human_approved: true, ai_email_subject: `Konu ${n}`, ai_email_content: 'Metin.' }; // onaylı mail: sunucu yalnızca bunu gönderir
     assert.equal((await c.post('/api/records/sync', { profile_id: 'main', leads: { upsert: [{ id, data }] } })).data.leads.applied.length, 1);
     const r = await c.post('/api/gmail/send', mail(id, n));
     assert.equal(r.status, 200, JSON.stringify(r.data));

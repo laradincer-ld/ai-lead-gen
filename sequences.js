@@ -6,17 +6,49 @@
 // Kayıtlar lead numarasıyla değil Gmail konuşma kimliğiyle (thread_id) eşleşir: "sıfırla"dan sonra lead
 // numaraları 1'den yeniden başlar, konuşma kimliği ise tekrar etmez.
 
-// Hafta içi 09:00–18:00 (Türkiye saati) dışında takip maili gönderilmez. SEND_WINDOW=off ile kapatılır.
+// Hafta içi 09:00–18:00 (Türkiye saati) dışında ve resmî tatilde takip maili gönderilmez. SEND_WINDOW=off ile kapatılır.
+// Resmî tatiller (Türkiye): sabit tarihler her yıl, dinî bayramlar yıla göre listelenir (2028'e kadar; sonrası eklenmeli).
+// Arife ve 28 Ekim öğleden sonraları sayılmaz. SEND_HOLIDAYS ile ek günler verilebilir (idari izin, köprü günü):
+// YYYY-AA-GG ya da GG.AA.YYYY; boşluk, noktalı virgül ya da virgülle ayrılır (gcloud'da virgül ayırıcıdır, orada
+// noktalı virgül kullanın). Tanınmayan değer tatil sayılmaz ve bir kez kayda yazılır.
+const FIXED_HOLIDAYS = ['01-01', '04-23', '05-01', '05-19', '07-15', '08-30', '10-29'];
+const MOVING_HOLIDAYS = ['2027-03-09', '2027-03-10', '2027-03-11', '2027-05-16', '2027-05-17', '2027-05-18', '2027-05-19',
+  '2028-02-26', '2028-02-27', '2028-02-28', '2028-05-05', '2028-05-06', '2028-05-07', '2028-05-08'];
+let warnedHolidays = null;
+function extraHolidays() {
+  const raw = String(process.env.SEND_HOLIDAYS || '');
+  const days = [], bad = [];
+  for (const part of raw.split(/[,;\s]+/).filter(Boolean)) {
+    const tr = part.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+    const day = tr ? `${tr[3]}-${tr[2]}-${tr[1]}` : part;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(day)) days.push(day); else bad.push(part);
+  }
+  if (bad.length && warnedHolidays !== raw) {
+    warnedHolidays = raw;
+    console.error(`SEND_HOLIDAYS: tanınmayan gün yok sayıldı (YYYY-AA-GG ya da GG.AA.YYYY yazın): ${bad.join(', ')}`);
+  }
+  return days;
+}
+function isHoliday(now = new Date()) {
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  return FIXED_HOLIDAYS.includes(day.slice(5)) || MOVING_HOLIDAYS.includes(day) || extraHolidays().includes(day);
+}
+
 function inSendWindow(now = new Date()) {
   if (process.env.SEND_WINDOW === 'off') return true;
+  if (isHoliday(now)) return false;
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Istanbul', weekday: 'short', hour: '2-digit', hourCycle: 'h23' })
     .formatToParts(now).map((p) => [p.type, p.value]));
   const hour = Number(parts.hour);
   return !['Sat', 'Sun'].includes(parts.weekday) && hour >= 9 && hour < 18;
 }
 
+// Tek başına "yazmayın" ret sayılmaz ("ofis adresine yazmayın, cebimden arayın" diyen kişi listeden çıkmasın);
+// belirsiz yanıt Claude'a ya da insan incelemesine kalır.
 // Sunucu tarafındaki asgari kurallar: Claude'dan bağımsız olarak "listeden çık" ve otomatik yanıt yakalanır.
-const UNSUBSCRIBE_RE = /listeden çık|listenizden çık|abonelikten çık|bir daha (mail|yazma|e-?posta)|mail atmayın|yazmayın|beni çıkarın|bizi çıkarın|adresimi silin|unsubscribe/i;
+// "Bana/bize" ile fiil arasına yalnızca "mail / e-posta" girebilir ("bana ofis adresinden yazmayın" ret değildir).
+// rules.js'teki liste aynı cümleleri tanır (test/sequences.test.js ikisini aynı tabloyla sınar); birlikte değiştir.
+const UNSUBSCRIBE_RE = /listeden çık|listenizden çık|abonelikten çık|bir daha (mail|yazma|e-?posta|bana|bize)|mail atmayın|(bana|bize|artık|lütfen) yazmayın|(bana|bize) (mail|e-?posta) (yazmayın|göndermeyin)|beni çıkarın|bizi çıkarın|adresimi silin|unsubscribe/i;
 const OOO_RE = /ofis dışında|otomatik yanıt|out of office|yıllık izin|izindeyim|tatildeyim|dönüş tarihi|auto-?reply/i;
 // Geçmişte görünen sınıf adları (public/app.js REPLY_META ile aynı).
 const CATEGORY_LABELS = { interested: 'İlgili — görüşme istiyor', info: 'Bilgi / teklif istiyor', later: 'Daha sonra',
@@ -328,4 +360,4 @@ ${base ? `Yanıtları görmek ve cevaplamak için: ${base}` : 'Yanıtları görm
   return { tick, cancelLead, cancelAll, optOut, inSendWindow };
 }
 
-module.exports = { create, inSendWindow, HOLD_DAYS, HOLD };
+module.exports = { create, inSendWindow, isHoliday, HOLD_DAYS, HOLD, UNSUBSCRIBE_RE };

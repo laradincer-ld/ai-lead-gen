@@ -136,12 +136,12 @@ describe('PostgreSQL üzerinde', { skip: !ADMIN_URL && 'TEST_DATABASE_URL tanım
 
     // Yanıt lead kaydına sunucuda işlenir (sürümlü güncelleme ve JSON sütunu Postgres'te de çalışır).
     const t4 = (await q('SELECT gmail_thread_id FROM send_log WHERE lead_id = 4'))[0].gmail_thread_id;
-    await c.post('/api/records/sync', { profile_id: 'main', leads: { upsert: [{ id: 4, data: { id: 4, campaign_id: 1, company_name: 'Firma 4', email: 'kisi4@firma4.example', status: 'sent', gmail_thread_id: t4 } }] } });
+    await c.post('/api/records/sync', { profile_id: 'main', leads: { upsert: [{ id: 4, base: 1, data: { id: 4, campaign_id: 1, company_name: 'Firma 4', email: 'kisi4@firma4.example', status: 'sent', gmail_thread_id: t4 } }] } });
     await s.world('gmailIncoming', { account: SENDER, threadId: t4, from: 'kisi4@firma4.example', text: 'Fiyat teklifi alabilir miyiz?' });
     assert.deepEqual((await s.cron()).data.applied, { replies: 1, bounces: 0, later: 0 });
     const rec = (await c.get('/api/records?profile=main')).data.leads.find((l) => l.id === 4);
-    // Sürüm 2: yanıt işlendi; sürüm 3: sıcak yanıt için HubSpot fırsatı kayda yazıldı.
-    assert.deepEqual([rec.version, rec.data.status, typeof rec.data.reply.category, rec.data.gmail_seen.length, Boolean(rec.data.crm && rec.data.crm.deal_id)], [3, 'replied', 'string', 1, true]);
+    // Sürüm 1: gönderimden önce yazılan onaylı kayıt; 2: konuşma kimliği; 3: yanıt işlendi; 4: sıcak yanıt için HubSpot fırsatı kayda yazıldı.
+    assert.deepEqual([rec.version, rec.data.status, typeof rec.data.reply.category, rec.data.gmail_seen.length, Boolean(rec.data.crm && rec.data.crm.deal_id)], [4, 'replied', 'string', 1, true]);
     assert.deepEqual(await q('SELECT status FROM leads WHERE id = 4'), [{ status: 'replied' }]);
 
     // Aday havuzu: sentetik adaylar, karar ve ölçütler Postgres'te de çalışır (JSONB veri, BIGSERIAL kimlik).
